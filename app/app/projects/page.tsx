@@ -20,12 +20,12 @@ export default async function ProjectsPage({
 }: {
   searchParams: Promise<{ status?: string }>;
 }): Promise<React.ReactElement> {
-  const sp = await searchParams;
+  // searchParams unwrap and tRPC caller setup are independent — parallelize so
+  // the route's only sequential await is the actual list query.
+  const [sp, trpc] = await Promise.all([searchParams, getServerCaller()]);
   const status = (Object.values(ProjectStatus) as string[]).includes(sp.status ?? "")
     ? (sp.status as ProjectStatus)
     : undefined;
-
-  const trpc = await getServerCaller();
   const projects = await trpc.projects.list({ status });
 
   return (

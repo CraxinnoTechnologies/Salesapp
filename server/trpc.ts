@@ -96,29 +96,31 @@ export const companyProcedure = protectedProcedure.use(async ({ ctx, next }) => 
     });
   }
 
-  // Use $raw because we don't have a tenant context yet — lookup by subdomain
-  // is intentionally cross-tenant.
-  const { db } = await import("@/lib/db");
-  const company = await db.$raw.company.findUnique({
-    where: { subdomain },
-    select: { id: true, subdomain: true, status: true },
-  });
+  // Share the same cached subdomain → company lookup the (app) layout uses.
+  // Without this, every tRPC call (form submit, list refresh, mutation) ate a
+  // fresh Postgres round-trip for tenant scoping.
+  const { getCachedCompanyBySubdomain } = await import("@/lib/tenant-resolve");
+  const company = await getCachedCompanyBySubdomain(subdomain);
   if (!company) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
   }
 
   const isSuper = ctx.session!.user.roles.includes(Role.SUPER_ADMIN);
-  if (!isSuper && ctx.session!.user.companyId !== company.id) {
+  if (!isSuper && ctx.session!.user.companyId !== company.companyId) {
     throw new TRPCError({ code: "FORBIDDEN", message: "Not your workspace" });
   }
 
   return runWithTenantContext(
-    { kind: "tenant", companyId: company.id },
+    { kind: "tenant", companyId: company.companyId },
     () =>
       next({
         ctx: {
           ...ctx,
-          tenant: { companyId: company.id, subdomain: company.subdomain, status: company.status },
+          tenant: {
+            companyId: company.companyId,
+            subdomain: company.subdomain,
+            status: company.status,
+          },
         },
       }),
   );

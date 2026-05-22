@@ -28,7 +28,12 @@ export type ResolvedTenant = {
 // (the request hasn't been bound to a tenant yet — that's what this *does*).
 const COMPANY_CACHE_TAG = "company-by-subdomain";
 
-const getCachedCompanyBySubdomain = unstable_cache(
+// Exported so server/trpc.ts (companyProcedure) can share the same cache — every
+// tRPC call needs the company-by-subdomain lookup for tenant scoping, and we
+// don't want to make a fresh Postgres round-trip for it on every dashboard
+// click. Marked with `export` here (not above the unstable_cache call directly)
+// so the wrapped function is captured before being re-exported.
+export const getCachedCompanyBySubdomain = unstable_cache(
   async (subdomain: string): Promise<ResolvedTenant | null> => {
     const company = await db.$raw.company.findUnique({
       where: { subdomain },

@@ -13,8 +13,9 @@ export default async function ContactsPage({
 }: {
   searchParams: Promise<{ q?: string }>;
 }): Promise<React.ReactElement> {
-  const { q } = await searchParams;
-  const trpc = await getServerCaller();
+  // searchParams unwrap and tRPC caller setup are independent — parallelize so
+  // the route's only sequential await is the actual list query.
+  const [{ q }, trpc] = await Promise.all([searchParams, getServerCaller()]);
   const contacts = await trpc.contacts.list({ search: q });
 
   return (
