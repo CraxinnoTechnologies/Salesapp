@@ -1,0 +1,170 @@
+// Companies service — provisioning, suspension, lookup.
+//
+// `provisionCompany` is the signup primitive: creates a Company + first
+// CompanyAdmin User + a TRIALING Subscription, atomically. Stripe customer
+// creation is wired up when STRIPE_SECRET_KEY is present; otherwise the
+// Company is created without a Stripe customer and we backfill later.
+
+import "server-only";
+
+import bcrypt from "bcryptjs";
+
+import { db } from "@/lib/db";
+import { isValidTenantSubdomain } from "@/lib/tenant";
+import { CompanyStatus, Role, SubscriptionStatus } from "@prisma/client";
+
+const TRIAL_DAYS = 14;
+
+export class CompanyServiceError extends Error {
+  constructor(
+    public code:
+      | "SUBDOMAIN_TAKEN"
+      | "SUBDOMAIN_INVALID"
+      | "EMAIL_TAKEN"
+      | "NO_LAUNCH_PLAN"
+      | "INTERNAL",
+    message: string,
+  ) {
+    super(message);
+    this.name = "CompanyServiceError";
+  }
+}
+
+export type ProvisionCompanyInput = {
+  companyName: string;
+  subdomain: string;
+  adminName: string;
+  adminEmail: string;
+  adminPassword: string;
+  country?: string;
+};
+
+export type ProvisionCompanyResult = {
+  companyId: string;
+  subdomain: string;
+  userId: string;
+};
+
+/**
+ * Create Company + first CompanyAdmin + TRIALING Subscription in a single
+ * transaction. Idempotent on (subdomain, email): re-running with the same
+ * input throws `SUBDOMAIN_TAKEN` or `EMAIL_TAKEN`.
+ */
+export async function provisionCompany(
+  input: ProvisionCompanyInput,
+): Promise<ProvisionCompanyResult> {
+  const subdomain = input.subdomain.trim().toLowerCase();
+  if (!isValidTenantSubdomain(subdomain)) {
+    throw new CompanyServiceError(
+      "SUBDOMAIN_INVALID",
+      "Subdomain must be lowercase alphanumeric (hyphens allowed, not leading/trailing) and not a reserved word",
+    );
+  }
+
+  const existingSubdomain = await db.$raw.company.findUnique({
+    where: { subdomain },
+    select: { id: true },
+  });
+  if (existingSubdomain) {
+    throw new CompanyServiceError("SUBDOMAIN_TAKEN", "That workspace name is taken");
+  }
+
+  const emailLower = input.adminEmail.trim().toLowerCase();
+  const existingUser = await db.$raw.user.findUnique({
+    where: { email: emailLower },
+    select: { id: true },
+  });
+  if (existingUser) {
+    throw new CompanyServiceError("EMAIL_TAKEN", "An account with that email already exists");
+  }
+
+  const launchPlan = await db.$raw.plan.findFirst({
+    where: { isActive: true },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!launchPlan) {
+    throw new CompanyServiceError(
+      "NO_LAUNCH_PLAN",
+      "No active plan configured — SuperAdmin must create one before signups",
+    );
+  }
+
+  const passwordHash = await bcrypt.hash(input.adminPassword, 12);
+
+  const now = new Date();
+  const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+
+  const result = await db.$raw.$transaction(async (tx) => {
+    const company = await tx.company.create({
+      data: {
+        subdomain,
+        name: input.companyName.trim(),
+        status: CompanyStatus.ACTIVE,
+        defaultCurrency: launchPlan.currency,
+        country: input.country?.trim() || null,
+      },
+    });
+
+    const user = await tx.user.create({
+      data: {
+        email: emailLower,
+        name: input.adminName.trim(),
+        passwordHash,
+        roles: [Role.COMPANY_ADMIN],
+        companyId: company.id,
+      },
+    });
+
+    await tx.subscription.create({
+      data: {
+        companyId: company.id,
+        planId: launchPlan.id,
+        status: SubscriptionStatus.TRIALING,
+        seatCount: 1,
+        currency: launchPlan.currency,
+        trialEndsAt,
+        currentPeriodStart: now,
+        currentPeriodEnd: trialEndsAt,
+      },
+    });
+
+    return { companyId: company.id, subdomain: company.subdomain, userId: user.id };
+  });
+
+  // Stripe customer creation — best-effort. If STRIPE_SECRET_KEY is missing or
+  // the call fails, we log and move on; the customer can be backfilled later.
+  try {
+    const { createStripeCustomer } = await import("@/lib/payments/stripe");
+    const stripeId = await createStripeCustomer({
+      companyId: result.companyId,
+      companyName: input.companyName,
+      adminEmail: emailLower,
+    });
+    if (stripeId) {
+      await db.$raw.company.update({
+        where: { id: result.companyId },
+        data: { stripeCustomerId: stripeId },
+      });
+    }
+  } catch (err) {
+    console.error("Stripe customer create failed (continuing without):", err);
+  }
+
+  return result;
+}
+
+export async function suspendCompany(companyId: string): Promise<void> {
+  await db.$raw.$transaction([
+    db.$raw.company.update({
+      where: { id: companyId },
+      data: { status: CompanyStatus.SUSPENDED },
+    }),
+  ]);
+}
+
+export async function unsuspendCompany(companyId: string): Promise<void> {
+  await db.$raw.company.update({
+    where: { id: companyId },
+    data: { status: CompanyStatus.ACTIVE },
+  });
+}

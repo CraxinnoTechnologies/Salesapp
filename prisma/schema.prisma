@@ -1,0 +1,577 @@
+// Sales SaaS Prisma schema. See sales-saas-spec.md Section 5 for the source of truth.
+// Tenant-scoped models all carry `companyId`. The runtime extension in lib/db.ts
+// auto-injects companyId from request context — it is the safety net, not the
+// primary defence. Always pass companyId from a resolved context explicitly.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============ Tenancy ============
+
+model Company {
+  id                 String        @id @default(cuid())
+  subdomain          String        @unique
+  name               String
+  status             CompanyStatus @default(ACTIVE)
+  defaultCurrency    String        @default("USD")
+  country            String?
+  gstin              String?
+  stripeCustomerId   String?
+  razorpayCustomerId String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  users        User[]
+  subscription Subscription?
+  leads        Lead[]
+  contacts     Contact[]
+  quotes       Quote[]
+  invoices     Invoice[]
+  projects     Project[]
+  activities   Activity[]
+  invitations  Invitation[]
+}
+
+enum CompanyStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+model Plan {
+  id             String        @id @default(cuid())
+  name           String        @unique
+  basePrice      Decimal
+  includedSeats  Int
+  extraSeatPrice Decimal
+  currency       String        @default("USD")
+  billingPeriod  BillingPeriod @default(MONTHLY)
+  trialDays      Int           @default(14)
+  features       Json
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+
+  subscriptions Subscription[]
+}
+
+enum BillingPeriod {
+  MONTHLY
+  YEARLY
+}
+
+model Subscription {
+  id                     String             @id @default(cuid())
+  companyId              String             @unique
+  company                Company            @relation(fields: [companyId], references: [id])
+  planId                 String
+  plan                   Plan               @relation(fields: [planId], references: [id])
+  status                 SubscriptionStatus
+  seatCount              Int                @default(1)
+  currency               String             @default("USD")
+  trialEndsAt            DateTime?
+  currentPeriodStart     DateTime
+  currentPeriodEnd       DateTime
+  cancelAt               DateTime?
+  stripeSubscriptionId   String?
+  razorpaySubscriptionId String?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+// ============ Users ============
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String?
+  image        String?
+  roles        Role[]
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id])
+
+  emailVerified DateTime?
+
+  twoFactorEnabled  Boolean   @default(false)
+  twoFactorSecret   String?   // encrypted ciphertext (base64)
+  twoFactorIv       String?   // base64
+  twoFactorAuthTag  String?   // base64
+  twoFactorKeyVer   Int?      // matches Ciphertext.keyVersion
+  twoFactorGrantedAt DateTime? // last successful TOTP check — used for the credential reveal window
+
+  accounts Account[]
+  sessions Session[]
+
+  assignedLeads        Lead[]                @relation("AssignedLeads")
+  authoredQuotes       Quote[]               @relation("AuthoredQuotes")
+  projectMemberships   ProjectMember[]
+  projectUpdates       ProjectUpdate[]
+  uploadedFiles        ProjectFile[]         @relation("UploadedFiles")
+  addedCredentials     ProjectCredential[]   @relation("AddedCredentials")
+  credentialAccessLogs CredentialAccessLog[]
+  activities           Activity[]
+  sentInvitations      Invitation[]          @relation("SentInvitations")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+}
+
+enum Role {
+  SUPER_ADMIN
+  COMPANY_ADMIN
+  MANAGER
+  SALES_REP
+  TEAM_MEMBER
+  CLIENT
+}
+
+// ============ Auth.js standard tables ============
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ============ Sales pipeline ============
+
+model Lead {
+  id           String     @id @default(cuid())
+  companyId    String
+  company      Company    @relation(fields: [companyId], references: [id])
+  contactId    String?
+  contact      Contact?   @relation(fields: [contactId], references: [id])
+  source       String?
+  status       LeadStatus @default(NEW)
+  value        Decimal?
+  assignedToId String?
+  assignedTo   User?      @relation("AssignedLeads", fields: [assignedToId], references: [id])
+  notes        String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  closedAt     DateTime?
+
+  quotes Quote[]
+
+  @@index([companyId, status])
+  @@index([assignedToId])
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+model Contact {
+  id           String   @id @default(cuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id])
+  name         String
+  email        String?
+  phone        String?
+  organization String?
+  notes        String?
+  clientUserId String?  @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  leads    Lead[]
+  quotes   Quote[]
+  invoices Invoice[]
+  projects Project[]
+
+  @@index([companyId])
+}
+
+model Quote {
+  id          String      @id @default(cuid())
+  companyId   String
+  company     Company     @relation(fields: [companyId], references: [id])
+  leadId      String?
+  lead        Lead?       @relation(fields: [leadId], references: [id])
+  contactId   String
+  contact     Contact     @relation(fields: [contactId], references: [id])
+  authorId    String
+  author      User        @relation("AuthoredQuotes", fields: [authorId], references: [id])
+  quoteNumber String
+  status      QuoteStatus @default(DRAFT)
+  subtotal    Decimal
+  taxAmount   Decimal     @default(0)
+  total       Decimal
+  currency    String      @default("USD")
+  validUntil  DateTime?
+  acceptedAt  DateTime?
+  rejectedAt  DateTime?
+  shareToken  String?     @unique
+  notes       String?
+  termsText   String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  items    QuoteItem[]
+  invoices Invoice[]
+  project  Project?
+
+  @@unique([companyId, quoteNumber])
+  @@index([companyId, status])
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  VIEWED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+model QuoteItem {
+  id          String  @id @default(cuid())
+  quoteId     String
+  quote       Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  description String
+  qty         Decimal
+  unitPrice   Decimal
+  taxRate     Decimal @default(0)   // percent, e.g. 18 for 18% GST
+  taxAmount   Decimal @default(0)   // computed: qty * unitPrice * taxRate / 100
+  total       Decimal               // computed: qty * unitPrice + taxAmount
+  order       Int
+}
+
+// ============ Invoicing ============
+
+model Invoice {
+  id            String        @id @default(cuid())
+  companyId     String
+  company       Company       @relation(fields: [companyId], references: [id])
+  quoteId       String?
+  quote         Quote?        @relation(fields: [quoteId], references: [id])
+  milestoneId   String?       @unique
+  milestone     Milestone?    @relation(fields: [milestoneId], references: [id])
+  contactId     String
+  contact       Contact       @relation(fields: [contactId], references: [id])
+  invoiceNumber String
+  status        InvoiceStatus @default(DRAFT)
+  subtotal      Decimal
+  taxAmount     Decimal       @default(0)
+  total         Decimal
+  currency      String        @default("USD")
+  issuedAt      DateTime      @default(now())
+  dueDate       DateTime
+  paidAt        DateTime?
+  paymentRef    String?
+  shareToken    String?       @unique
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  items InvoiceItem[]
+
+  @@unique([companyId, invoiceNumber])
+  @@index([companyId, status])
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  VIEWED
+  PARTIAL
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  qty         Decimal
+  unitPrice   Decimal
+  taxRate     Decimal @default(0)
+  taxAmount   Decimal @default(0)
+  total       Decimal
+  order       Int
+}
+
+// ============ Projects ============
+
+model Project {
+  id           String        @id @default(cuid())
+  companyId    String
+  company      Company       @relation(fields: [companyId], references: [id])
+  contactId    String
+  contact      Contact       @relation(fields: [contactId], references: [id])
+  quoteId      String?       @unique
+  quote        Quote?        @relation(fields: [quoteId], references: [id])
+  name         String
+  description  String?
+  status       ProjectStatus @default(ACTIVE)
+  startDate    DateTime?
+  deliveryDate DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  members     ProjectMember[]
+  milestones  Milestone[]
+  credentials ProjectCredential[]
+  updates     ProjectUpdate[]
+  files       ProjectFile[]
+  tasks       ProjectTask[]
+
+  @@index([companyId, status])
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  role      String?
+  addedAt   DateTime @default(now())
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model Milestone {
+  id          String          @id @default(cuid())
+  projectId   String
+  project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  dueDate     DateTime?
+  completedAt DateTime?
+  status      MilestoneStatus @default(PENDING)
+  order       Int
+
+  invoice Invoice?
+  tasks   ProjectTask[]
+
+  @@index([projectId, order])
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+model ProjectCredential {
+  id               String   @id @default(cuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  label            String
+  type             String
+  encryptedValue   String
+  encryptedIv      String
+  encryptedAuthTag String
+  keyVersion       Int      @default(1)
+  notes            String?
+  addedById        String
+  addedBy          User     @relation("AddedCredentials", fields: [addedById], references: [id])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  accessLogs CredentialAccessLog[]
+
+  @@index([projectId])
+}
+
+model CredentialAccessLog {
+  id           String            @id @default(cuid())
+  credentialId String
+  credential   ProjectCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User              @relation(fields: [userId], references: [id])
+  accessedAt   DateTime          @default(now())
+  ipAddress    String?
+  userAgent    String?
+
+  @@index([credentialId, accessedAt])
+}
+
+model ProjectUpdate {
+  id              String   @id @default(cuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  authorId        String
+  author          User     @relation(fields: [authorId], references: [id])
+  title           String
+  body            String
+  visibleToClient Boolean  @default(false)
+  postedAt        DateTime @default(now())
+
+  @@index([projectId, postedAt])
+}
+
+model ProjectFile {
+  id              String   @id @default(cuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedById    String
+  uploadedBy      User     @relation("UploadedFiles", fields: [uploadedById], references: [id])
+  name            String
+  r2Key           String
+  size            Int
+  mimeType        String
+  visibleToClient Boolean  @default(false)
+  uploadedAt      DateTime @default(now())
+
+  @@index([projectId])
+}
+
+model ProjectTask {
+  id          String     @id @default(cuid())
+  projectId   String
+  project     Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  milestoneId String?
+  milestone   Milestone? @relation(fields: [milestoneId], references: [id])
+  assigneeId  String?
+  title       String
+  description String?
+  status      TaskStatus @default(TODO)
+  dueDate     DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([projectId, status])
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  BLOCKED
+}
+
+// ============ Per-tenant atomic counters ============
+//
+// Quote / Invoice / Contract numbers must be per-Company sequential
+// (spec §9.5). issueNumber() does:
+//   UPDATE "CompanySequence" SET "nextValue" = "nextValue" + 1
+//   WHERE "companyId" = ? AND "resource" = ?
+//   RETURNING "nextValue"
+// inside a transaction. The unique constraint + atomic UPDATE means concurrent
+// callers never collide on the same number.
+
+model CompanySequence {
+  id        String   @id @default(cuid())
+  companyId String
+  resource  String   // 'Q' | 'INV' | 'CT'
+  nextValue Int      @default(1)
+  prefix    String   // 'Q-', 'INV-', 'CT-'
+  padding   Int      @default(4)
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, resource])
+}
+
+// ============ Team invitations ============
+//
+// CompanyAdmin issues an Invitation; the invitee clicks /accept-invite/[token]
+// and chooses a password. Tokens expire after 7 days and can only be accepted
+// once. Email delivery is Phase 3 (Resend) — until then the UI exposes a
+// "Copy invite link" button.
+
+model Invitation {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id])
+  email       String
+  name        String?
+  roles       Role[]
+  invitedById String
+  invitedBy   User      @relation("SentInvitations", fields: [invitedById], references: [id])
+  token       String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([companyId, email])
+  @@index([companyId])
+  @@index([email])
+}
+
+// ============ Activity log / analytics source ============
+
+model Activity {
+  id         String   @id @default(cuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id])
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  entityType String
+  entityId   String
+  action     String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+}

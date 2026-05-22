@@ -1,0 +1,38 @@
+import { router } from "@/server/trpc";
+import { adminRouter } from "@/server/routers/admin";
+import { analyticsRouter } from "@/server/routers/analytics";
+import { contactsRouter } from "@/server/routers/contacts";
+import { credentialsRouter } from "@/server/routers/credentials";
+import { invitationsRouter } from "@/server/routers/invitations";
+import { invoicesRouter } from "@/server/routers/invoices";
+import { leadsRouter } from "@/server/routers/leads";
+import { milestonesRouter } from "@/server/routers/milestones";
+import { projectFilesRouter } from "@/server/routers/projectFiles";
+import { projectUpdatesRouter } from "@/server/routers/projectUpdates";
+import { projectsRouter } from "@/server/routers/projects";
+import { quotesRouter } from "@/server/routers/quotes";
+import { signupRouter } from "@/server/routers/signup";
+import { tasksRouter } from "@/server/routers/tasks";
+import { teamRouter } from "@/server/routers/team";
+import { twoFactorRouter } from "@/server/routers/twoFactor";
+
+export const appRouter = router({
+  admin: adminRouter,
+  signup: signupRouter,
+  invitations: invitationsRouter,
+  team: teamRouter,
+  contacts: contactsRouter,
+  leads: leadsRouter,
+  quotes: quotesRouter,
+  invoices: invoicesRouter,
+  projects: projectsRouter,
+  milestones: milestonesRouter,
+  tasks: tasksRouter,
+  projectUpdates: projectUpdatesRouter,
+  projectFiles: projectFilesRouter,
+  credentials: credentialsRouter,
+  twoFactor: twoFactorRouter,
+  analytics: analyticsRouter,
+});
+
+export type AppRouter = typeof appRouter;
