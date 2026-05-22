@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/site-shell";
 import { SubscriptionBanner } from "@/components/layout/subscription-banner";
 import { auth } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { resolveTenantFromRequest } from "@/lib/tenant-resolve";
 import { computeAccessState, isAppAccessAllowed } from "@/server/services/billing";
 import { CompanyStatus, Role } from "@prisma/client";
@@ -27,12 +26,14 @@ export default async function TenantAppLayout({
 }: {
   children: ReactNode;
 }): Promise<React.ReactElement> {
-  const tenant = await resolveTenantFromRequest();
+  // Resolve tenant and session in parallel — they're independent. The tenant
+  // call hits a cached Postgres row (see lib/tenant-resolve.ts); auth() is a
+  // pure JWT decode. Together this drops the layout's pre-page work to a
+  // single round-trip on cache miss and near-zero on cache hit.
+  const [tenant, session] = await Promise.all([resolveTenantFromRequest(), auth()]);
   if (!tenant) {
     notFound();
   }
-
-  const session = await auth();
   if (!session?.user) {
     redirect("/login");
   }
@@ -42,27 +43,17 @@ export default async function TenantAppLayout({
     notFound();
   }
 
-  // Pull company + subscription via $raw — SuperAdmin needs cross-tenant read,
-  // and normal users have already passed the tenant-match check above.
-  const company = await db.$raw.company.findUnique({
-    where: { id: tenant.companyId },
-    select: {
-      status: true,
-      subscription: {
-        select: { status: true, trialEndsAt: true, currentPeriodEnd: true },
-      },
-    },
-  });
-
-  // Company-level suspension by SuperAdmin overrides all other state.
+  // Company-level suspension by SuperAdmin overrides all other state. The
+  // status + subscription now come from the cached tenant resolve, so no
+  // additional DB query here.
   const companySuspended =
-    company?.status === CompanyStatus.SUSPENDED || company?.status === CompanyStatus.CANCELLED;
+    tenant.status === CompanyStatus.SUSPENDED || tenant.status === CompanyStatus.CANCELLED;
   const access = companySuspended
     ? ({ kind: "blocked", reason: "suspended" } as const)
     : computeAccessState({
-        status: company?.subscription?.status ?? null,
-        trialEndsAt: company?.subscription?.trialEndsAt ?? null,
-        currentPeriodEnd: company?.subscription?.currentPeriodEnd ?? null,
+        status: tenant.subscription?.status ?? null,
+        trialEndsAt: tenant.subscription?.trialEndsAt ?? null,
+        currentPeriodEnd: tenant.subscription?.currentPeriodEnd ?? null,
       });
 
   const isCompanyAdmin = session.user.roles.includes(Role.COMPANY_ADMIN);

@@ -7,11 +7,13 @@
 // STRIPE_* env vars are missing, the route returns 503 so misconfigured
 // webhooks are visible instead of silently dropped.
 
+import { revalidateTag } from "next/cache";
 import type { NextRequest } from "next/server";
 import Stripe from "stripe";
 
 import { db } from "@/lib/db";
 import { isStripeConfigured, verifyWebhookSignature } from "@/lib/payments/stripe";
+import { TENANT_CACHE_TAG } from "@/lib/tenant-resolve";
 import { mapStripeStatusToInternal } from "@/server/services/billing";
 import { markInvoicePaidById } from "@/server/services/invoices";
 
@@ -108,6 +110,10 @@ async function handleSubscriptionEvent(sub: Stripe.Subscription): Promise<void> 
       cancelAt: sub.cancel_at ? new Date(sub.cancel_at * 1000) : null,
     },
   });
+  // Layout caches subscription state via TENANT_CACHE_TAG. Bust it so the
+  // banner reflects new trial/past-due/active state on the next request
+  // instead of after the 60s TTL.
+  revalidateTag(TENANT_CACHE_TAG);
 }
 
 async function handleCheckoutCompleted(session: Stripe.Checkout.Session): Promise<void> {

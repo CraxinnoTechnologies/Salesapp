@@ -42,3 +42,4 @@ coverage
 
 # Prisma — never commit generated client
 node_modules/.prisma
+.vercel

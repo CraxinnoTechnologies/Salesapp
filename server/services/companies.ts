@@ -8,9 +8,11 @@
 import "server-only";
 
 import bcrypt from "bcryptjs";
+import { revalidateTag } from "next/cache";
 
 import { db } from "@/lib/db";
 import { isValidTenantSubdomain } from "@/lib/tenant";
+import { TENANT_CACHE_TAG } from "@/lib/tenant-resolve";
 import { CompanyStatus, Role, SubscriptionStatus } from "@prisma/client";
 
 const TRIAL_DAYS = 14;
@@ -160,6 +162,9 @@ export async function suspendCompany(companyId: string): Promise<void> {
       data: { status: CompanyStatus.SUSPENDED },
     }),
   ]);
+  // Bust the cached subdomain → company entry so suspension takes effect on
+  // the very next request instead of waiting up to 60s for the TTL.
+  revalidateTag(TENANT_CACHE_TAG);
 }
 
 export async function unsuspendCompany(companyId: string): Promise<void> {
@@ -167,4 +172,5 @@ export async function unsuspendCompany(companyId: string): Promise<void> {
     where: { id: companyId },
     data: { status: CompanyStatus.ACTIVE },
   });
+  revalidateTag(TENANT_CACHE_TAG);
 }
