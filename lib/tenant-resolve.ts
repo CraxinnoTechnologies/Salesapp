@@ -18,23 +18,33 @@ export type ResolvedTenant = {
   } | null;
 };
 
-// Cache the subdomain → company row. The (app) layout reads this on every
-// authenticated navigation; without the cache it's a Postgres round-trip
-// per click. 60s revalidate keeps subscription/status changes near-live;
-// mutation sites (company status, Stripe webhooks) call revalidateTag
-// for instant invalidation.
-//
-// The `db.$raw` access is deliberate: this query crosses tenants by design
-// (the request hasn't been bound to a tenant yet — that's what this *does*).
-const COMPANY_CACHE_TAG = "company-by-subdomain";
+// `unstable_cache` JSON-serializes the cached payload, which converts Date
+// objects to ISO strings on the way out. To keep the consumer-facing type
+// honest (Date instances, not strings) and to avoid the trap where downstream
+// code calls .getTime() on a hydrated-from-string value, the inner cache
+// stores numeric millisecond timestamps and the public wrapper rehydrates them
+// to Date instances at the boundary.
+type CachedTenant = {
+  companyId: string;
+  subdomain: string;
+  name: string;
+  status: CompanyStatus;
+  subscription: {
+    status: SubscriptionStatus;
+    trialEndsAtMs: number | null;
+    currentPeriodEndMs: number | null;
+  } | null;
+};
 
-// Exported so server/trpc.ts (companyProcedure) can share the same cache — every
-// tRPC call needs the company-by-subdomain lookup for tenant scoping, and we
-// don't want to make a fresh Postgres round-trip for it on every dashboard
-// click. Marked with `export` here (not above the unstable_cache call directly)
-// so the wrapped function is captured before being re-exported.
-export const getCachedCompanyBySubdomain = unstable_cache(
-  async (subdomain: string): Promise<ResolvedTenant | null> => {
+const COMPANY_CACHE_TAG = "company-by-subdomain";
+// Bumped from v1 → v2 when the cached payload schema changed from raw Prisma
+// Dates (which JSON-serialize to strings on the way out, causing
+// `.getTime is not a function` at consumers) to numeric ms timestamps that
+// the read-side hydrates back to Date. Bump again on any future shape change.
+const COMPANY_CACHE_VERSION = "v2";
+
+const getCachedCompanyBySubdomainInner = unstable_cache(
+  async (subdomain: string): Promise<CachedTenant | null> => {
     const company = await db.$raw.company.findUnique({
       where: { subdomain },
       select: {
@@ -53,12 +63,47 @@ export const getCachedCompanyBySubdomain = unstable_cache(
       subdomain: company.subdomain,
       name: company.name,
       status: company.status,
-      subscription: company.subscription,
+      subscription: company.subscription
+        ? {
+            status: company.subscription.status,
+            trialEndsAtMs: company.subscription.trialEndsAt?.getTime() ?? null,
+            currentPeriodEndMs: company.subscription.currentPeriodEnd?.getTime() ?? null,
+          }
+        : null,
     };
   },
-  [COMPANY_CACHE_TAG],
+  [COMPANY_CACHE_TAG, COMPANY_CACHE_VERSION],
   { revalidate: 60, tags: [COMPANY_CACHE_TAG] },
 );
+
+// Shared between the (app) layout (resolveTenantFromRequest) and server/trpc.ts
+// (companyProcedure). Hydrates serialized timestamps back to Date so the
+// consumer-facing shape matches Prisma's return shape.
+export async function getCachedCompanyBySubdomain(
+  subdomain: string,
+): Promise<ResolvedTenant | null> {
+  const c = await getCachedCompanyBySubdomainInner(subdomain);
+  if (!c) return null;
+  return {
+    companyId: c.companyId,
+    subdomain: c.subdomain,
+    name: c.name,
+    status: c.status,
+    subscription: c.subscription
+      ? {
+          status: c.subscription.status,
+          trialEndsAt:
+            c.subscription.trialEndsAtMs !== null
+              ? new Date(c.subscription.trialEndsAtMs)
+              : null,
+          currentPeriodEnd:
+            c.subscription.currentPeriodEndMs !== null
+              ? new Date(c.subscription.currentPeriodEndMs)
+              : null,
+        }
+      : null,
+  };
+}
 
 // Reads the resolved subdomain forwarded by middleware (`x-tenant-subdomain`)
 // and loads the Company. Returns null when there is no tenant context
