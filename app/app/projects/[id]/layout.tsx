@@ -1,12 +1,22 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { ProjectHero } from "@/components/projects/project-hero";
+import { ProjectMetrics } from "@/components/projects/project-metrics";
 import { getServerCaller } from "@/lib/trpc-caller";
 
 import { ProjectTabs } from "./project-tabs";
 
 export const dynamic = "force-dynamic";
+
+// The layout owns the chrome shown across every project sub-route:
+//   - Hero (title, status, contact, dates, days remaining, share/more)
+//   - Animated underline tabs (Overview / Milestones / Tasks / Files /
+//     Updates / Credentials / Team) with live counts
+//
+// Each child route renders below this. Counts come from project._count so we
+// avoid an extra round-trip for the tab pills. Team count is members.length
+// because the project payload includes the full list.
 
 export default async function ProjectDetailLayout({
   children,
@@ -27,32 +37,37 @@ export default async function ProjectDetailLayout({
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Project
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
-        <p className="text-sm text-muted-foreground">
-          {project.status} ·{" "}
-          <Link href={`/contacts/${project.contact.id}`} className="hover:underline">
-            {project.contact.name}
-          </Link>
-          {project.quote ? (
-            <>
-              {" "}
-              · from quote{" "}
-              <Link
-                href={`/quotes/${project.quote.id}`}
-                className="font-mono text-xs hover:underline"
-              >
-                {project.quote.quoteNumber}
-              </Link>
-            </>
-          ) : null}
-        </p>
-      </header>
+      <ProjectHero
+        projectId={project.id}
+        projectName={project.name}
+        status={project.status}
+        contact={{
+          id: project.contact.id,
+          name: project.contact.name,
+          organization: project.contact.organization,
+        }}
+        startDate={project.startDate}
+        deliveryDate={project.deliveryDate}
+      />
 
-      <ProjectTabs projectId={project.id} />
+      <ProjectMetrics
+        status={project.status}
+        startDate={project.startDate}
+        deliveryDate={project.deliveryDate}
+        milestones={project.milestones.map((m) => ({ status: m.status }))}
+        quote={project.quote ? { total: project.quote.total, currency: project.quote.currency } : null}
+      />
+
+      <ProjectTabs
+        projectId={project.id}
+        counts={{
+          milestones: project.milestones.length,
+          tasks: project._count.tasks,
+          files: project._count.files,
+          team: project.members.length,
+          credentials: project._count.credentials,
+        }}
+      />
 
       {children}
     </div>

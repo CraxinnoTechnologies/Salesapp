@@ -75,7 +75,7 @@ export async function getProject(id: string, scope: ProjectScope) {
     where: { id, ...scopeWhere(scope) },
     include: {
       contact: true,
-      quote: { select: { id: true, quoteNumber: true, status: true } },
+      quote: { select: { id: true, quoteNumber: true, status: true, total: true, currency: true } },
       members: {
         include: {
           user: { select: { id: true, name: true, email: true, roles: true } },
