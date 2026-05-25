@@ -12,9 +12,10 @@ export default async function ProjectOverviewPage({
 }): Promise<React.ReactElement> {
   const { id } = await params;
   const trpc = await getServerCaller();
-  const [project, contacts] = await Promise.all([
+  const [project, contacts, activity] = await Promise.all([
     trpc.projects.get({ id }),
     trpc.contacts.list(),
+    trpc.activity.listForEntity({ entityType: "Project", entityId: id }),
   ]);
 
   return (
@@ -43,7 +44,7 @@ export default async function ProjectOverviewPage({
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           Activity
         </h2>
-        <ActivityTimeline entityType="Project" entityId={project.id} />
+        <ActivityTimeline items={activity} />
       </section>
     </div>
   );

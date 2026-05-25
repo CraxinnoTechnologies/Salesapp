@@ -26,9 +26,10 @@ export default async function LeadDetailPage({
     notFound();
   }
 
-  const [contacts, members] = await Promise.all([
+  const [contacts, members, activity] = await Promise.all([
     trpc.contacts.list(),
     trpc.team.listMembers(),
+    trpc.activity.listForEntity({ entityType: "Lead", entityId: id }),
   ]);
 
   return (
@@ -119,7 +120,7 @@ export default async function LeadDetailPage({
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Activity
           </h2>
-          <ActivityTimeline entityType="Lead" entityId={lead.id} />
+          <ActivityTimeline items={activity} />
         </section>
       </div>
     </div>

@@ -22,6 +22,10 @@ export default async function InvoiceDetailPage({
   } catch {
     notFound();
   }
+  const activity = await trpc.activity.listForEntity({
+    entityType: "Invoice",
+    entityId: id,
+  });
 
   const root = process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost";
   const isLocal = process.env.NODE_ENV !== "production";
@@ -113,7 +117,7 @@ export default async function InvoiceDetailPage({
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Activity
           </h2>
-          <ActivityTimeline entityType="Invoice" entityId={invoice.id} />
+          <ActivityTimeline items={activity} />
         </section>
       </div>
     </div>

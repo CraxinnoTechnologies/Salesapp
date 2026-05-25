@@ -32,11 +32,14 @@ export default async function QuoteDetailPage({
     notFound();
   }
 
-  const contacts = await trpc.contacts.list();
-  const company = await db.$raw.company.findUnique({
-    where: { id: tenant.companyId },
-    select: { defaultCurrency: true },
-  });
+  const [contacts, activity, company] = await Promise.all([
+    trpc.contacts.list(),
+    trpc.activity.listForEntity({ entityType: "Quote", entityId: id }),
+    db.$raw.company.findUnique({
+      where: { id: tenant.companyId },
+      select: { defaultCurrency: true },
+    }),
+  ]);
 
   const isDraft = quote.status === "DRAFT";
   const root = process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost";
@@ -138,7 +141,7 @@ export default async function QuoteDetailPage({
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Activity
           </h2>
-          <ActivityTimeline entityType="Quote" entityId={quote.id} />
+          <ActivityTimeline items={activity} />
         </section>
       </div>
     </div>

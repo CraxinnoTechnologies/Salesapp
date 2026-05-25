@@ -1,4 +1,16 @@
-import { listActivityForEntity } from "@/server/services/activity";
+// Presentational only. The parent server component fetches via tRPC (which
+// binds tenant context inside companyProcedure) and passes items down. Keeping
+// this component free of data access avoids the TenantContextError trap where
+// a server component would otherwise call db.activity.* without a tenant
+// context bound by an enclosing tRPC procedure.
+
+export type ActivityItem = {
+  id: string;
+  action: string;
+  metadata: unknown;
+  createdAt: Date;
+  user: { id: string; name: string | null; email: string };
+};
 
 const ACTION_LABELS: Record<string, string> = {
   created: "created",
@@ -33,15 +45,11 @@ function describe(action: string, metadata: unknown): string {
   }
 }
 
-export async function ActivityTimeline({
-  entityType,
-  entityId,
+export function ActivityTimeline({
+  items,
 }: {
-  entityType: "Lead" | "Contact" | "Quote" | "Invoice" | "Project" | "User" | "Invitation";
-  entityId: string;
-}): Promise<React.ReactElement> {
-  const items = await listActivityForEntity(entityType, entityId);
-
+  items: ActivityItem[];
+}): React.ReactElement {
   if (items.length === 0) {
     return <p className="text-sm text-muted-foreground">No activity yet.</p>;
   }
@@ -52,12 +60,10 @@ export async function ActivityTimeline({
         <li key={item.id} className="flex items-start gap-3 border-l-2 border-border pl-3">
           <div className="flex-1">
             <p>
-              <span className="font-medium">{item.user.name}</span>{" "}
+              <span className="font-medium">{item.user.name ?? item.user.email}</span>{" "}
               <span className="text-muted-foreground">{describe(item.action, item.metadata)}</span>
             </p>
-            <p className="text-xs text-muted-foreground">
-              {item.createdAt.toLocaleString()}
-            </p>
+            <p className="text-xs text-muted-foreground">{item.createdAt.toLocaleString()}</p>
           </div>
         </li>
       ))}

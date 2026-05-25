@@ -1,4 +1,5 @@
 import { router } from "@/server/trpc";
+import { activityRouter } from "@/server/routers/activity";
 import { adminRouter } from "@/server/routers/admin";
 import { analyticsRouter } from "@/server/routers/analytics";
 import { contactsRouter } from "@/server/routers/contacts";
@@ -33,6 +34,7 @@ export const appRouter = router({
   credentials: credentialsRouter,
   twoFactor: twoFactorRouter,
   analytics: analyticsRouter,
+  activity: activityRouter,
 });
 
 export type AppRouter = typeof appRouter;
