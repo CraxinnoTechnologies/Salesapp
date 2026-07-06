@@ -7,9 +7,19 @@ import { db } from "@/lib/db";
 import { logActivity } from "@/server/services/activity";
 import { buildObjectKey, getSignedDownloadUrl, getSignedUploadUrl, isR2Configured } from "@/lib/storage/r2";
 
-async function assertProjectInTenant(projectId: string, companyId: string) {
+async function assertProjectInTenant(
+  projectId: string,
+  companyId: string,
+  clientUserId?: string,
+) {
   const project = await db.$raw.project.findFirst({
-    where: { id: projectId, companyId },
+    where: {
+      id: projectId,
+      companyId,
+      // A CLIENT caller may only touch projects whose contact is linked to
+      // their own account — not every project in the tenant.
+      ...(clientUserId ? { contact: { clientUserId } } : {}),
+    },
     select: { id: true },
   });
   if (!project) throw new Error("Project not found in tenant");
@@ -18,11 +28,11 @@ async function assertProjectInTenant(projectId: string, companyId: string) {
 export async function listFiles(
   projectId: string,
   companyId: string,
-  opts?: { clientOnly?: boolean },
+  opts?: { clientUserId?: string },
 ) {
-  await assertProjectInTenant(projectId, companyId);
+  await assertProjectInTenant(projectId, companyId, opts?.clientUserId);
   return db.$raw.projectFile.findMany({
-    where: { projectId, visibleToClient: opts?.clientOnly ? true : undefined },
+    where: { projectId, visibleToClient: opts?.clientUserId ? true : undefined },
     orderBy: { uploadedAt: "desc" },
     include: { uploadedBy: { select: { id: true, name: true } } },
   });
@@ -88,12 +98,22 @@ export async function recordUpload(input: RecordUploadInput, actorUserId: string
 export async function getFileDownloadUrl(
   fileId: string,
   companyId: string,
+  opts?: { clientUserId?: string },
 ): Promise<string | null> {
-  const file = await db.$raw.projectFile.findUnique({
-    where: { id: fileId },
-    include: { project: { select: { companyId: true } } },
+  // A CLIENT caller only gets files that are (a) client-visible and (b) on a
+  // project linked to their own account. Team callers get any file in-tenant.
+  const file = await db.$raw.projectFile.findFirst({
+    where: {
+      id: fileId,
+      project: {
+        companyId,
+        ...(opts?.clientUserId ? { contact: { clientUserId: opts.clientUserId } } : {}),
+      },
+      ...(opts?.clientUserId ? { visibleToClient: true } : {}),
+    },
+    select: { r2Key: true },
   });
-  if (!file || file.project.companyId !== companyId) return null;
+  if (!file) return null;
   return getSignedDownloadUrl(file.r2Key);
 }
 

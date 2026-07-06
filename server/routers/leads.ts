@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { companyProcedure, roleProcedure, router } from "@/server/trpc";
+import { roleProcedure, router, staffProcedure } from "@/server/trpc";
 import {
   createLead,
   deleteLead,
@@ -29,7 +29,7 @@ const leadInputSchema = z.object({
 });
 
 export const leadsRouter = router({
-  list: companyProcedure
+  list: staffProcedure
     .input(
       z
         .object({
@@ -44,7 +44,7 @@ export const leadsRouter = router({
       return listLeads(input ?? {}, scope);
     }),
 
-  get: companyProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
+  get: staffProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
     const scope = leadScopeForRoles(ctx.session!.user.id, ctx.session!.user.roles);
     const lead = await getLead(input.id, scope);
     if (!lead) throw new TRPCError({ code: "NOT_FOUND", message: "Lead not found" });

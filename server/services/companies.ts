@@ -63,35 +63,28 @@ export async function provisionCompany(
     );
   }
 
-  const existingSubdomain = await db.$raw.company.findUnique({
-    where: { subdomain },
-    select: { id: true },
-  });
+  const emailLower = input.adminEmail.trim().toLowerCase();
+
+  // Three independent validations plus the (CPU-bound) password hash — run
+  // together; the hash is wasted work only on the failure path.
+  const [existingSubdomain, existingUser, launchPlan, passwordHash] = await Promise.all([
+    db.$raw.company.findUnique({ where: { subdomain }, select: { id: true } }),
+    db.$raw.user.findUnique({ where: { email: emailLower }, select: { id: true } }),
+    db.$raw.plan.findFirst({ where: { isActive: true }, orderBy: { createdAt: "asc" } }),
+    bcrypt.hash(input.adminPassword, 12),
+  ]);
   if (existingSubdomain) {
     throw new CompanyServiceError("SUBDOMAIN_TAKEN", "That workspace name is taken");
   }
-
-  const emailLower = input.adminEmail.trim().toLowerCase();
-  const existingUser = await db.$raw.user.findUnique({
-    where: { email: emailLower },
-    select: { id: true },
-  });
   if (existingUser) {
     throw new CompanyServiceError("EMAIL_TAKEN", "An account with that email already exists");
   }
-
-  const launchPlan = await db.$raw.plan.findFirst({
-    where: { isActive: true },
-    orderBy: { createdAt: "asc" },
-  });
   if (!launchPlan) {
     throw new CompanyServiceError(
       "NO_LAUNCH_PLAN",
       "No active plan configured — SuperAdmin must create one before signups",
     );
   }
-
-  const passwordHash = await bcrypt.hash(input.adminPassword, 12);
 
   const now = new Date();
   const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);

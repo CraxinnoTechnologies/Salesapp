@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { companyProcedure, roleProcedure, router } from "@/server/trpc";
+import { roleProcedure, router, staffProcedure } from "@/server/trpc";
 import {
   computeConversion,
   conversionScopeForRoles,
@@ -17,7 +17,7 @@ const periodSchema = z.enum(["MONTH", "QUARTER", "YEAR", "ALL"]);
 const managerGate = roleProcedure([Role.COMPANY_ADMIN, Role.MANAGER]);
 
 export const analyticsRouter = router({
-  conversion: companyProcedure
+  conversion: staffProcedure
     .input(z.object({ period: periodSchema.default("MONTH") }))
     .query(({ ctx, input }) => {
       const scope = conversionScopeForRoles(ctx.session!.user.id, ctx.session!.user.roles);
@@ -32,7 +32,7 @@ export const analyticsRouter = router({
     .input(z.object({ period: periodSchema.default("MONTH") }))
     .query(({ input }) => computeLeaderboard(input.period)),
 
-  personal: companyProcedure
+  personal: staffProcedure
     .input(z.object({ period: periodSchema.default("MONTH") }))
     .query(({ ctx, input }) => computePersonalStats(ctx.session!.user.id, input.period)),
 });

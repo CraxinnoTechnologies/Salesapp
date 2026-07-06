@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useSuccessToast } from "@/components/toast-listener";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -13,6 +14,7 @@ import {
 export function MilestoneForm({ projectId }: { projectId: string }): React.ReactElement {
   const action = createMilestoneAction.bind(null, projectId);
   const [state, formAction, pending] = useActionState<MilestoneState, FormData>(action, null);
+  useSuccessToast(state?.ok ? state : null, "Milestone created");
 
   return (
     <form action={formAction} className="flex flex-col gap-3 rounded-md border p-4">

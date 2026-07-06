@@ -8,17 +8,26 @@ import { QuoteBuilder } from "../quote-builder";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewQuotePage(): Promise<React.ReactElement> {
-  const tenant = await resolveTenantFromRequest();
+export default async function NewQuotePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ projectId?: string }>;
+}): Promise<React.ReactElement> {
+  const [tenant, trpc, sp] = await Promise.all([
+    resolveTenantFromRequest(),
+    getServerCaller(),
+    searchParams,
+  ]);
   if (!tenant) notFound();
 
-  const trpc = await getServerCaller();
-  const contacts = await trpc.contacts.list();
-
-  const company = await db.$raw.company.findUnique({
-    where: { id: tenant.companyId },
-    select: { defaultCurrency: true },
-  });
+  const [contacts, projects, company] = await Promise.all([
+    trpc.contacts.list(),
+    trpc.projects.list(),
+    db.$raw.company.findUnique({
+      where: { id: tenant.companyId },
+      select: { defaultCurrency: true },
+    }),
+  ]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -28,6 +37,8 @@ export default async function NewQuotePage(): Promise<React.ReactElement> {
           id: c.id,
           label: c.organization ? `${c.name} · ${c.organization}` : c.name,
         }))}
+        projects={projects.map((p) => ({ id: p.id, label: p.name }))}
+        defaultProjectId={sp.projectId ?? null}
         defaultCurrency={company?.defaultCurrency ?? "USD"}
       />
     </div>

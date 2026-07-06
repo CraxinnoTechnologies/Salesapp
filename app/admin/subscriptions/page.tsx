@@ -44,7 +44,7 @@ export default async function SubscriptionsPage(): Promise<React.ReactElement> {
                 <tr key={s.id}>
                   <td className="px-4 py-3 font-medium">
                     <Link
-                      href={`/admin/companies/${s.company.id}`}
+                      href={`/companies/${s.company.id}`}
                       className="hover:underline"
                     >
                       {s.company.name}

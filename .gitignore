@@ -43,3 +43,9 @@ coverage
 # Prisma — never commit generated client
 node_modules/.prisma
 .vercel
+
+# Local dev Postgres data (scripts/local-db.ts)
+.localdb/
+
+# Local attachment storage fallback when R2_* is not configured
+.uploads/

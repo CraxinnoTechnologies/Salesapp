@@ -8,12 +8,21 @@ import type { Decimal } from "@prisma/client/runtime/library";
 // 4-cell metrics card — computed entirely from the project payload the page
 // already has. No additional DB calls.
 
+// Aggregated from every quote linked to the project: approved (ACCEPTED)
+// quotes make up the budget; sent-but-unapproved ones show as pending.
+export type ProjectBudget = {
+  currency: string;
+  accepted: number;
+  acceptedCount: number;
+  pending: number;
+  pendingCount: number;
+} | null;
+
 export type ProjectMetricsProps = {
   status: ProjectStatus;
-  startDate: Date | null;
   deliveryDate: Date | null;
   milestones: Array<{ status: MilestoneStatus }>;
-  quote: { total: Decimal | string | number | null; currency: string | null } | null;
+  budget: ProjectBudget;
 };
 
 function formatMoney(value: Decimal | string | number, currency: string): string {
@@ -26,10 +35,9 @@ function formatMoney(value: Decimal | string | number, currency: string): string
 
 export function ProjectMetrics({
   status,
-  startDate,
   deliveryDate,
   milestones,
-  quote,
+  budget,
 }: ProjectMetricsProps): React.ReactElement {
   const total = milestones.length;
   const completed = milestones.filter((m) => m.status === MilestoneStatus.COMPLETED).length;
@@ -61,10 +69,16 @@ export function ProjectMetrics({
     }
   }
 
-  const budgetDisplay = quote?.total
-    ? formatMoney(quote.total, quote.currency ?? "USD")
-    : "—";
-  const budgetSub = quote?.total ? "From linked quote" : "No linked quote";
+  const budgetDisplay =
+    budget && budget.acceptedCount > 0 ? formatMoney(budget.accepted, budget.currency) : "—";
+  let budgetSub = "No linked quotes";
+  if (budget && budget.acceptedCount > 0 && budget.pendingCount > 0) {
+    budgetSub = `${budget.acceptedCount} approved · ${formatMoney(budget.pending, budget.currency)} pending approval`;
+  } else if (budget && budget.acceptedCount > 0) {
+    budgetSub = `${budget.acceptedCount} approved quote${budget.acceptedCount === 1 ? "" : "s"}`;
+  } else if (budget && budget.pendingCount > 0) {
+    budgetSub = `${formatMoney(budget.pending, budget.currency)} pending approval`;
+  }
 
   return (
     <Card className="grid grid-cols-2 divide-y divide-x divide-border lg:grid-cols-4 lg:divide-y-0">

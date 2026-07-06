@@ -5,7 +5,7 @@ import { TRPCError } from "@trpc/server";
 
 import { getServerCaller } from "@/lib/trpc-caller";
 
-export type TeamActionState = { error?: string } | null;
+export type TeamActionState = { error?: string; ok?: true } | null;
 
 export async function addMemberAction(
   projectId: string,
@@ -19,7 +19,7 @@ export async function addMemberAction(
     const trpc = await getServerCaller();
     await trpc.projects.addMember({ projectId, userId, role });
     revalidatePath(`/projects/${projectId}/team`);
-    return null;
+    return { ok: true };
   } catch (err) {
     if (err instanceof TRPCError) return { error: err.message };
     throw err;

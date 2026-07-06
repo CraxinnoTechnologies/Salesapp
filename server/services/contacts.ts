@@ -40,6 +40,20 @@ export async function getContact(id: string) {
     where: { id },
     include: {
       leads: { select: { id: true, status: true, value: true, createdAt: true } },
+      // Everything this contact is tied to across the workspace — rendered as
+      // navigable lists on the contact page.
+      projects: {
+        orderBy: { updatedAt: "desc" },
+        select: { id: true, name: true, status: true, deliveryDate: true },
+      },
+      quotes: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, quoteNumber: true, status: true, total: true, currency: true, createdAt: true },
+      },
+      invoices: {
+        orderBy: { issuedAt: "desc" },
+        select: { id: true, invoiceNumber: true, status: true, total: true, currency: true, dueDate: true },
+      },
     },
   });
 }

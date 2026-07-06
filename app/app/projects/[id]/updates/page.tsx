@@ -1,3 +1,5 @@
+import { FileText, Link2 } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getServerCaller } from "@/lib/trpc-caller";
@@ -49,6 +51,33 @@ export default async function ProjectUpdatesPage({
                 </form>
               </div>
               <p className="whitespace-pre-wrap text-sm">{u.body}</p>
+              {u.url || u.fileName ? (
+                <div className="flex flex-wrap gap-2">
+                  {u.url ? (
+                    <a
+                      href={u.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <Link2 className="size-3" aria-hidden />
+                      <span className="max-w-64 truncate">{u.url}</span>
+                    </a>
+                  ) : null}
+                  {u.fileName ? (
+                    <a
+                      href={`/api/update-files/${u.id}`}
+                      className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <FileText className="size-3" aria-hidden />
+                      {u.fileName}
+                      <span className="text-muted-foreground/70">
+                        ({((u.fileSize ?? 0) / 1024).toFixed(0)} KB)
+                      </span>
+                    </a>
+                  ) : null}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         ))}

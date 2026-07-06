@@ -6,7 +6,7 @@ import { TRPCError } from "@trpc/server";
 import { getServerCaller } from "@/lib/trpc-caller";
 import { TaskStatus } from "@prisma/client";
 
-export type TaskActionState = { error?: string } | null;
+export type TaskActionState = { error?: string; ok?: true } | null;
 
 export async function createTaskAction(
   projectId: string,
@@ -31,7 +31,7 @@ export async function createTaskAction(
       },
     });
     revalidatePath(`/projects/${projectId}/tasks`);
-    return null;
+    return { ok: true };
   } catch (err) {
     if (err instanceof TRPCError) return { error: err.message };
     throw err;

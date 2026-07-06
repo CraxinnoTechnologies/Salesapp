@@ -58,6 +58,8 @@ export function EnrollFlow(): React.ReactElement {
   return (
     <form action={confirmAction} className="flex flex-col gap-5 rounded-md border p-6">
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[auto_1fr]">
+        {/* Inline data-URI QR — next/image can't optimize it. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={state.qrDataUrl}
           alt="Scan with your authenticator app"

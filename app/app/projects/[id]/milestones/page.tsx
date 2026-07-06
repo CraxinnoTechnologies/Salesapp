@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getServerCaller } from "@/lib/trpc-caller";
@@ -13,6 +15,12 @@ const STATUS_STYLE: Record<string, string> = {
   IN_PROGRESS: "bg-blue-500/10 text-blue-700 dark:text-blue-300",
   COMPLETED: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   BLOCKED: "bg-destructive/10 text-destructive",
+};
+
+const INVOICE_BADGE: Record<string, string> = {
+  PAID: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  OVERDUE: "bg-destructive/10 text-destructive",
+  CANCELLED: "bg-muted text-muted-foreground line-through",
 };
 
 export default async function MilestonesPage({
@@ -35,13 +43,14 @@ export default async function MilestonesPage({
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Due</th>
                 <th className="px-4 py-3 font-medium">Tasks</th>
+                <th className="px-4 py-3 font-medium">Billing</th>
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {milestones.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     No milestones yet. Use the form to add one.
                   </td>
                 </tr>
@@ -65,6 +74,28 @@ export default async function MilestonesPage({
                     {m.dueDate?.toLocaleDateString() ?? "—"}
                   </td>
                   <td className="px-4 py-3 text-xs">{m._count.tasks}</td>
+                  <td className="px-4 py-3">
+                    {m.invoice ? (
+                      <Link
+                        href={`/invoices/${m.invoice.id}`}
+                        className="inline-flex items-center gap-1.5 hover:underline"
+                      >
+                        <span className="font-mono text-xs">{m.invoice.invoiceNumber}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${INVOICE_BADGE[m.invoice.status] ?? "border text-muted-foreground"}`}
+                        >
+                          {m.invoice.status}
+                        </span>
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/invoices/new?projectId=${id}&milestoneId=${m.id}`}
+                        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                      >
+                        Create invoice
+                      </Link>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex justify-end gap-1">
                       {m.status !== MilestoneStatus.IN_PROGRESS &&

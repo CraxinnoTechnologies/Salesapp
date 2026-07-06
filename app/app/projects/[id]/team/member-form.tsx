@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useSuccessToast } from "@/components/toast-listener";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -17,6 +18,7 @@ export function MemberForm({
 }): React.ReactElement {
   const action = addMemberAction.bind(null, projectId);
   const [state, formAction, pending] = useActionState<TeamActionState, FormData>(action, null);
+  useSuccessToast(state?.ok ? state : null, "Member added");
 
   const inputCls =
     "h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";

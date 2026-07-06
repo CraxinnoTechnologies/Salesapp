@@ -51,14 +51,23 @@ export const projectsRouter = router({
   addMember: writerGate
     .input(z.object({ projectId: z.string(), userId: z.string(), role: z.string().optional() }))
     .mutation(async ({ ctx, input }) => {
-      await addMember(input.projectId, input.userId, input.role ?? null, ctx.session!.user.id);
+      try {
+        await addMember(input.projectId, input.userId, input.role ?? null, ctx.session!.user.id);
+      } catch {
+        // Project or user not in this tenant → 404, not a 500.
+        throw new TRPCError({ code: "NOT_FOUND", message: "Project or user not found" });
+      }
       return { ok: true as const };
     }),
 
   removeMember: writerGate
     .input(z.object({ projectId: z.string(), userId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      await removeMember(input.projectId, input.userId, ctx.session!.user.id);
+      try {
+        await removeMember(input.projectId, input.userId, ctx.session!.user.id);
+      } catch {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+      }
       return { ok: true as const };
     }),
 });

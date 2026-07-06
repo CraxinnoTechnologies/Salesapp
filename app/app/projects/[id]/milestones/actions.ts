@@ -6,7 +6,7 @@ import { TRPCError } from "@trpc/server";
 import { getServerCaller } from "@/lib/trpc-caller";
 import { MilestoneStatus } from "@prisma/client";
 
-export type MilestoneState = { error?: string } | null;
+export type MilestoneState = { error?: string; ok?: true } | null;
 
 export async function createMilestoneAction(
   projectId: string,
@@ -29,7 +29,7 @@ export async function createMilestoneAction(
       },
     });
     revalidatePath(`/projects/${projectId}/milestones`);
-    return null;
+    return { ok: true };
   } catch (err) {
     if (err instanceof TRPCError) return { error: err.message };
     throw err;

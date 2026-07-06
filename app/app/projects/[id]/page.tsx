@@ -1,9 +1,11 @@
 import { ActivityTimeline } from "@/components/activity-timeline";
+import { FinancialsCard } from "@/components/projects/financials-card";
 import { MilestonesPreview } from "@/components/projects/milestones-preview";
 import { TeamPreview } from "@/components/projects/team-preview";
 import { Card } from "@/components/ui/card";
 import { getServerCaller } from "@/lib/trpc-caller";
 
+import { loadProject } from "./_load";
 import { ProjectForm } from "../project-form";
 
 // Project Overview tab. Layout above already renders the Hero + Metrics +
@@ -26,8 +28,10 @@ export default async function ProjectOverviewPage({
 }): Promise<React.ReactElement> {
   const { id } = await params;
   const trpc = await getServerCaller();
+  // loadProject is React.cache'd — the parent layout already fetched it for
+  // this same request, so this is an in-memory dedupe, not a second DB hit.
   const [project, contacts, activity] = await Promise.all([
-    trpc.projects.get({ id }),
+    loadProject(id),
     trpc.contacts.list(),
     trpc.activity.listForEntity({ entityType: "Project", entityId: id }),
   ]);
@@ -66,6 +70,24 @@ export default async function ProjectOverviewPage({
             title: m.title,
             status: m.status,
             dueDate: m.dueDate,
+          }))}
+        />
+
+        <FinancialsCard
+          projectId={project.id}
+          quotes={project.linkedQuotes.map((q) => ({
+            id: q.id,
+            number: q.quoteNumber,
+            status: q.status,
+            total: q.total,
+            currency: q.currency,
+          }))}
+          invoices={project.linkedInvoices.map((inv) => ({
+            id: inv.id,
+            number: inv.invoiceNumber,
+            status: inv.status,
+            total: inv.total,
+            currency: inv.currency,
           }))}
         />
       </div>

@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { AppShell } from "@/components/layout/site-shell";
+import { ToastListener } from "@/components/toast-listener";
 import { auth } from "@/lib/auth";
 import { Role } from "@prisma/client";
 
@@ -29,6 +30,9 @@ export default async function AdminLayout({
 
   return (
     <AppShell brand="Platform admin" subtitle="SuperAdmin console" links={adminLinks}>
+      <Suspense fallback={null}>
+        <ToastListener />
+      </Suspense>
       {children}
     </AppShell>
   );

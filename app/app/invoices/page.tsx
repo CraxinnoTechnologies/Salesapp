@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getServerCaller } from "@/lib/trpc-caller";
 import { InvoiceStatus } from "@prisma/client";
@@ -31,12 +32,17 @@ export default async function InvoicesPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Invoices</h1>
-        <p className="text-sm text-muted-foreground">
-          {invoices.length} total. New invoices are usually created when a quote
-          is accepted, but you can also issue one directly.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Invoices</h1>
+          <p className="text-sm text-muted-foreground">
+            {invoices.length} total. New invoices are usually created when a quote
+            is accepted, but you can also issue one directly.
+          </p>
+        </div>
+        <Button asChild>
+          <Link href="/invoices/new">New invoice</Link>
+        </Button>
       </div>
 
       <Card>

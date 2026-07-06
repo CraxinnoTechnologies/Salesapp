@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { companyProcedure, publicProcedure, roleProcedure, router } from "@/server/trpc";
+import { publicProcedure, roleProcedure, router, staffProcedure } from "@/server/trpc";
 import {
   QuoteServiceError,
   acceptQuoteByShareToken,
@@ -28,6 +28,7 @@ const lineItemSchema = z.object({
 const createQuoteSchema = z.object({
   contactId: z.string(),
   leadId: z.string().nullable().optional(),
+  projectId: z.string().nullable().optional(),
   currency: z.string().length(3).optional(),
   validUntil: z.coerce.date().nullable().optional(),
   notes: z.string().max(4000).optional(),
@@ -50,7 +51,7 @@ function mapQuoteError(err: unknown): never {
 }
 
 export const quotesRouter = router({
-  list: companyProcedure
+  list: staffProcedure
     .input(
       z
         .object({
@@ -61,7 +62,7 @@ export const quotesRouter = router({
     )
     .query(({ input }) => listQuotes(input)),
 
-  get: companyProcedure.input(z.object({ id: z.string() })).query(async ({ input }) => {
+  get: staffProcedure.input(z.object({ id: z.string() })).query(async ({ input }) => {
     const q = await getQuote(input.id);
     if (!q) throw new TRPCError({ code: "NOT_FOUND", message: "Quote not found" });
     return q;

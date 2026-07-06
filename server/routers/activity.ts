@@ -1,12 +1,14 @@
 import { z } from "zod";
 
-import { companyProcedure, router } from "@/server/trpc";
+import { router, staffProcedure } from "@/server/trpc";
 import { listActivityForEntity } from "@/server/services/activity";
 
 // Activity is tenant-scoped. Reading it from a Server Component directly would
 // bypass `runWithTenantContext` and trip the Prisma extension's
-// TenantContextError. Going through `companyProcedure` here binds the context
+// TenantContextError. Going through a tenant procedure here binds the context
 // per request, which is what every other read in the app already does.
+// staffProcedure (not companyProcedure) so CLIENT users can't read internal
+// activity feeds for arbitrary leads/quotes/invoices by id.
 
 const entityTypeEnum = z.enum([
   "Lead",
@@ -19,7 +21,7 @@ const entityTypeEnum = z.enum([
 ]);
 
 export const activityRouter = router({
-  listForEntity: companyProcedure
+  listForEntity: staffProcedure
     .input(
       z.object({
         entityType: entityTypeEnum,

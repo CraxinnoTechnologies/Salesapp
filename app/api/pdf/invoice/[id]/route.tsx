@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { renderToBuffer } from "@react-pdf/renderer";
 
+import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { InvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice";
+import { Role } from "@prisma/client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,22 +19,35 @@ export async function GET(req: NextRequest, { params }: Args): Promise<Response>
     where: { id },
     include: {
       company: { select: { name: true, gstin: true } },
-      contact: { select: { name: true, organization: true, email: true, phone: true } },
+      contact: {
+        select: { name: true, organization: true, email: true, phone: true, clientUserId: true },
+      },
       items: { orderBy: { order: "asc" } },
     },
   });
   if (!invoice) return new Response("Not found", { status: 404 });
 
+  // Authz: a valid share-token, or an authenticated user of the owning
+  // company. The tenant-subdomain header alone is NOT auth — middleware sets
+  // it for anonymous requests too.
   if (token) {
     if (invoice.shareToken !== token) return new Response("Forbidden", { status: 403 });
   } else {
-    const subdomain = req.headers.get("x-tenant-subdomain");
-    if (!subdomain) return new Response("Unauthorized", { status: 401 });
-    const company = await db.$raw.company.findUnique({
-      where: { subdomain },
-      select: { id: true },
-    });
-    if (!company || company.id !== invoice.companyId) return new Response("Forbidden", { status: 403 });
+    const session = await auth();
+    if (!session?.user) return new Response("Unauthorized", { status: 401 });
+    const isSuper = session.user.roles.includes(Role.SUPER_ADMIN);
+    if (!isSuper) {
+      if (session.user.companyId !== invoice.companyId) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      // CLIENT users only see invoices billed to their own linked contact.
+      if (
+        session.user.roles.includes(Role.CLIENT) &&
+        invoice.contact.clientUserId !== session.user.id
+      ) {
+        return new Response("Forbidden", { status: 403 });
+      }
+    }
   }
 
   const data: InvoicePdfData = {

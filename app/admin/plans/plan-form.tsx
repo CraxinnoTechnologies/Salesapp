@@ -101,7 +101,7 @@ export function PlanForm({ initial }: { initial?: PlanInitial }): React.ReactEle
           {pending ? "Saving…" : initial ? "Save changes" : "Create plan"}
         </Button>
         <Button asChild variant="ghost">
-          <Link href="/admin/plans">Cancel</Link>
+          <Link href="/plans">Cancel</Link>
         </Button>
       </div>
     </form>

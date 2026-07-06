@@ -6,7 +6,6 @@
 // guard the init.
 
 import { useEffect } from "react";
-import posthog from "posthog-js";
 
 export function PostHogProvider({
   children,
@@ -17,14 +16,18 @@ export function PostHogProvider({
     const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
     if (!key) return;
     if (typeof window === "undefined") return;
-    if ((posthog as unknown as { __loaded?: boolean }).__loaded) return;
 
-    posthog.init(key, {
-      api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com",
-      person_profiles: "identified_only",
-      capture_pageview: true,
-      capture_pageleave: true,
-      autocapture: false, // explicit tracking — avoid surprises
+    // Dynamic import keeps posthog-js out of the initial bundle entirely —
+    // it only downloads when a key is configured, after hydration.
+    void import("posthog-js").then(({ default: posthog }) => {
+      if ((posthog as unknown as { __loaded?: boolean }).__loaded) return;
+      posthog.init(key, {
+        api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com",
+        person_profiles: "identified_only",
+        capture_pageview: true,
+        capture_pageleave: true,
+        autocapture: false, // explicit tracking — avoid surprises
+      });
     });
   }, []);
 

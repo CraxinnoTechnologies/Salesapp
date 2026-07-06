@@ -138,3 +138,17 @@ export function roleProcedure(allowed: Role[]) {
     return next({ ctx });
   });
 }
+
+/**
+ * Any internal staff role — everyone in a tenant EXCEPT CLIENT (SUPER_ADMIN
+ * implicitly allowed for impersonation). Use for reads of internal sales data
+ * (leads, contacts, quotes, invoices, analytics, team roster). CLIENT users
+ * reach their own data through the dedicated `*Mine` / scoped procedures and
+ * the public share-token pages — never through these list/get endpoints.
+ */
+export const staffProcedure = roleProcedure([
+  Role.COMPANY_ADMIN,
+  Role.MANAGER,
+  Role.SALES_REP,
+  Role.TEAM_MEMBER,
+]);

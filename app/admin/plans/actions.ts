@@ -42,7 +42,9 @@ export async function createPlanAction(_prev: PlanFormState, formData: FormData)
     throw err;
   }
   revalidatePath("/admin/plans");
-  redirect("/admin/plans");
+  // Browser-facing path: the admin host's middleware rewrite adds the /admin
+  // prefix, so redirects (unlike revalidatePath) must stay host-relative.
+  redirect("/plans");
 }
 
 export async function updatePlanAction(
@@ -60,7 +62,7 @@ export async function updatePlanAction(
   }
   revalidatePath("/admin/plans");
   revalidatePath(`/admin/plans/${id}`);
-  redirect("/admin/plans");
+  redirect("/plans");
 }
 
 export async function setPlanActiveAction(id: string, isActive: boolean): Promise<void> {

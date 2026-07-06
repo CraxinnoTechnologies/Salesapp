@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ActivityTimeline } from "@/components/activity-timeline";
+import { AttachmentPanel } from "@/components/attachments/attachment-panel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { resolveTenantFromRequest } from "@/lib/tenant-resolve";
 import { getServerCaller } from "@/lib/trpc-caller";
@@ -20,26 +20,22 @@ export default async function QuoteDetailPage({
   params: Promise<{ id: string }>;
 }): Promise<React.ReactElement> {
   const { id } = await params;
-  const tenant = await resolveTenantFromRequest();
-  await auth();
+  const [tenant, trpc] = await Promise.all([resolveTenantFromRequest(), getServerCaller()]);
   if (!tenant) notFound();
 
-  const trpc = await getServerCaller();
-  let quote: Awaited<ReturnType<typeof trpc.quotes.get>>;
-  try {
-    quote = await trpc.quotes.get({ id });
-  } catch {
-    notFound();
-  }
-
-  const [contacts, activity, company] = await Promise.all([
+  // One parallel round-trip: the quote 404s independently of the side data.
+  const [quote, contacts, projects, activity, company, attachments] = await Promise.all([
+    trpc.quotes.get({ id }).catch(() => null),
     trpc.contacts.list(),
+    trpc.projects.list(),
     trpc.activity.listForEntity({ entityType: "Quote", entityId: id }),
     db.$raw.company.findUnique({
       where: { id: tenant.companyId },
       select: { defaultCurrency: true },
     }),
+    trpc.attachments.list({ quoteId: id }).catch(() => []),
   ]);
+  if (!quote) notFound();
 
   const isDraft = quote.status === "DRAFT";
   const root = process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost";
@@ -116,10 +112,12 @@ export default async function QuoteDetailPage({
                 id: c.id,
                 label: c.organization ? `${c.name} · ${c.organization}` : c.name,
               }))}
+              projects={projects.map((p) => ({ id: p.id, label: p.name }))}
               defaultCurrency={company?.defaultCurrency ?? "USD"}
               initial={{
                 id: quote.id,
                 contactId: quote.contactId,
+                projectId: quote.projectId,
                 currency: quote.currency,
                 validUntil: quote.validUntil?.toISOString().slice(0, 10) ?? null,
                 notes: quote.notes,
@@ -144,6 +142,12 @@ export default async function QuoteDetailPage({
           <ActivityTimeline items={activity} />
         </section>
       </div>
+
+      <AttachmentPanel
+        parent={{ quoteId: quote.id }}
+        attachments={attachments}
+        revalidate={`/app/quotes/${quote.id}`}
+      />
     </div>
   );
 }

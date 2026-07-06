@@ -10,7 +10,18 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 
-import { parseHost } from "@/lib/tenant";
+import { parseHost, rootDomain } from "@/lib/tenant";
+
+// Auth.js's session cookie is scoped to `.${NEXT_PUBLIC_ROOT_DOMAIN}` (see
+// `cookieDomain` in lib/auth.ts) so it can follow a user across tenant
+// subdomains after login. That means a browser will silently drop it if the
+// credentials form is ever submitted from a host outside that domain family
+// (bare `localhost`, `127.0.0.1`, or any other host `parseHost` falls back to
+// "marketing" for) — the sign-in "succeeds" server-side but no session
+// persists, and the user bounces right back to /login with no error. Bounce
+// these two auth-form routes onto the canonical root domain before they
+// render, so the cookie the form eventually sets is always usable.
+const AUTH_FORM_PATHS = new Set<string>(["/login", "/signup"]);
 
 const PASSTHROUGH_PREFIXES = [
   "/api/",
@@ -26,6 +37,8 @@ const PASSTHROUGH_PREFIXES = [
   // share link works whether the contact opens it on apex or any subdomain.
   "/q/",
   "/i/",
+  // App-store intake forms clients fill via a shared link.
+  "/intake/",
   // Help center is public and identical across hosts.
   "/help/",
 ];
@@ -55,6 +68,17 @@ export default function middleware(req: NextRequest): NextResponse {
   const host = req.headers.get("host");
   const parsed = parseHost(host);
 
+  if (AUTH_FORM_PATHS.has(pathname) && parsed.kind === "marketing") {
+    const hostname = host?.split(":")[0]?.toLowerCase();
+    const root = rootDomain();
+    if (hostname && hostname !== root && hostname !== `www.${root}`) {
+      const protocol = req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "");
+      const port = host?.includes(":") ? `:${host.split(":")[1]}` : "";
+      const redirectUrl = new URL(`${pathname}${search}`, `${protocol}://${root}${port}`);
+      return NextResponse.redirect(redirectUrl, 307);
+    }
+  }
+
   // Passthrough paths skip the route-group rewrite, but still need the tenant
   // header forwarded so /api/trpc and other handlers can resolve the workspace.
   const isPassthrough =
@@ -62,6 +86,7 @@ export default function middleware(req: NextRequest): NextResponse {
     PASSTHROUGH_EXACT.has(pathname);
   if (isPassthrough) {
     const headers = new Headers(req.headers);
+    headers.set("x-pathname", pathname);
     if (parsed.kind === "tenant") {
       headers.set("x-tenant-subdomain", parsed.subdomain);
     } else {
@@ -72,6 +97,10 @@ export default function middleware(req: NextRequest): NextResponse {
 
   const url = req.nextUrl.clone();
   const requestHeaders = new Headers(req.headers);
+  // The original (pre-rewrite) path, so layouts can branch on the page being
+  // rendered — e.g. the tenant layout exempts /settings/billing from the
+  // subscription lock so CompanyAdmin can fix billing.
+  requestHeaders.set("x-pathname", pathname);
 
   switch (parsed.kind) {
     case "marketing":

@@ -9,6 +9,13 @@
       "autoPort": false
     },
     {
+      "name": "Local Postgres (dev DB)",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["db:local"],
+      "port": 54322,
+      "autoPort": false
+    },
+    {
       "name": "Prisma Studio (DB admin)",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["prisma:studio"],

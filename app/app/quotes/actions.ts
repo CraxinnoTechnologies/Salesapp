@@ -18,6 +18,7 @@ export type QuoteState = { error?: string } | null;
 export type CreateQuotePayload = {
   contactId: string;
   leadId?: string | null;
+  projectId?: string | null;
   currency?: string;
   validUntil?: string | null;
   notes?: string;
@@ -31,6 +32,7 @@ export async function createQuoteAction(payload: CreateQuotePayload): Promise<Qu
     const quote = await trpc.quotes.create({
       contactId: payload.contactId,
       leadId: payload.leadId ?? undefined,
+      projectId: payload.projectId ?? undefined,
       currency: payload.currency,
       validUntil: payload.validUntil ? new Date(payload.validUntil) : undefined,
       notes: payload.notes,
@@ -38,7 +40,7 @@ export async function createQuoteAction(payload: CreateQuotePayload): Promise<Qu
       items: payload.items,
     });
     revalidatePath("/quotes");
-    redirect(`/quotes/${quote.id}`);
+    redirect(`/quotes/${quote.id}?toast=${encodeURIComponent("Quote created")}`);
   } catch (err) {
     if (err instanceof TRPCError) return { error: err.message };
     throw err;
@@ -56,6 +58,7 @@ export async function updateQuoteAction(
       patch: {
         contactId: payload.contactId,
         leadId: payload.leadId ?? undefined,
+        projectId: payload.projectId ?? null,
         currency: payload.currency,
         validUntil: payload.validUntil ? new Date(payload.validUntil) : undefined,
         notes: payload.notes,

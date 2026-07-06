@@ -9,8 +9,7 @@ export default async function NewProjectPage({
 }: {
   searchParams: Promise<{ quoteId?: string }>;
 }): Promise<React.ReactElement> {
-  const sp = await searchParams;
-  const trpc = await getServerCaller();
+  const [sp, trpc] = await Promise.all([searchParams, getServerCaller()]);
   const contacts = await trpc.contacts.list();
 
   return (

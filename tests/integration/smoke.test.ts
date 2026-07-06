@@ -215,8 +215,15 @@ suite("Phase 0–5 smoke", { timeout: TEST_TIMEOUT_MS }, () => {
     // Drive the real server action via Next.js's progressive-enhancement POST:
     // scrape the rendered `$ACTION_*` hidden fields, then submit them back as
     // multipart/form-data with the user's email + password.
+    //
+    // The middleware 307-bounces auth forms from non-root hosts (bare
+    // localhost) onto NEXT_PUBLIC_ROOT_DOMAIN so the session cookie domain
+    // matches. fetch follows that redirect; `pageRes.url` is the canonical
+    // form origin, and the final Location must land on that root's subdomain.
     const pageRes = await fetch(`${SMOKE_URL}/login`);
     expect(pageRes.status).toBe(200);
+    const formUrl = new URL(pageRes.url);
+    const rootHost = formUrl.hostname;
     const html = await pageRes.text();
 
     const pickHidden = (name: string): string => {
@@ -238,7 +245,7 @@ suite("Phase 0–5 smoke", { timeout: TEST_TIMEOUT_MS }, () => {
     fd.set("email", ADMIN_EMAIL);
     fd.set("password", ADMIN_PASSWORD);
 
-    const res = await fetch(`${SMOKE_URL}/login`, {
+    const res = await fetch(formUrl, {
       method: "POST",
       body: fd,
       redirect: "manual",
@@ -249,8 +256,9 @@ suite("Phase 0–5 smoke", { timeout: TEST_TIMEOUT_MS }, () => {
     // re-rendered form, so the 303 itself proves signIn actually succeeded.
     expect(res.status).toBe(303);
     const location = res.headers.get("location") ?? "";
+    const escapedRoot = rootHost.replace(/\./g, "\\.");
     expect(location).toMatch(
-      new RegExp(`^https?://${SUBDOMAIN}\\.localhost(?::\\d+)?/?$`),
+      new RegExp(`^https?://${SUBDOMAIN}\\.${escapedRoot}(?::\\d+)?/?$`),
     );
   });
 

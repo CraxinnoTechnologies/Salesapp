@@ -1,7 +1,9 @@
-import { PrismaClient, Role } from "@prisma/client";
+import { PrismaClient, Role, SubscriptionStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
+
+const TRIAL_DAYS = 14;
 
 async function main(): Promise<void> {
   const passwordHash = await bcrypt.hash("Password123!", 12);
@@ -41,6 +43,27 @@ async function main(): Promise<void> {
       country: "US",
     },
   });
+
+  // Without a Subscription row the tenant layout treats a workspace as
+  // blocked, so seed both companies with a fresh trial.
+  const now = new Date();
+  const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+  for (const company of [acme, globex]) {
+    await prisma.subscription.upsert({
+      where: { companyId: company.id },
+      update: {},
+      create: {
+        companyId: company.id,
+        planId: launchPlan.id,
+        status: SubscriptionStatus.TRIALING,
+        seatCount: launchPlan.includedSeats,
+        currency: launchPlan.currency,
+        trialEndsAt,
+        currentPeriodStart: now,
+        currentPeriodEnd: trialEndsAt,
+      },
+    });
+  }
 
   await prisma.user.upsert({
     where: { email: "super@example.com" },

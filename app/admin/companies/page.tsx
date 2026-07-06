@@ -72,9 +72,11 @@ export default async function CompaniesPage({
                 </tr>
               ) : null}
               {companies.map((c) => (
-                <tr key={c.id} className="hover:bg-muted/30">
+                <tr key={c.id} className="relative hover:bg-muted/30">
                   <td className="px-4 py-3 font-medium">
-                    <Link href={`/admin/companies/${c.id}`} className="hover:underline">
+                    <Link href={`/companies/${c.id}`} className="hover:underline">
+                      {/* Stretched link — makes the entire row clickable. */}
+                      <span className="absolute inset-0" aria-hidden />
                       {c.name}
                     </Link>
                   </td>

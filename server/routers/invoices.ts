@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { companyProcedure, publicProcedure, roleProcedure, router } from "@/server/trpc";
+import { publicProcedure, roleProcedure, router, staffProcedure } from "@/server/trpc";
 import {
   InvoiceServiceError,
   createInvoice,
@@ -11,6 +11,7 @@ import {
   listInvoices,
   listInvoicesForClient,
   sendInvoice,
+  setInvoiceMilestone,
 } from "@/server/services/invoices";
 import { InvoiceStatus, Role } from "@prisma/client";
 
@@ -26,6 +27,8 @@ const lineItemSchema = z.object({
 const createInvoiceSchema = z.object({
   contactId: z.string(),
   quoteId: z.string().nullable().optional(),
+  projectId: z.string().nullable().optional(),
+  milestoneId: z.string().nullable().optional(),
   currency: z.string().length(3).optional(),
   dueDate: z.coerce.date().optional(),
   notes: z.string().max(4000).optional(),
@@ -45,7 +48,7 @@ function mapInvoiceError(err: unknown): never {
 }
 
 export const invoicesRouter = router({
-  list: companyProcedure
+  list: staffProcedure
     .input(
       z
         .object({
@@ -56,7 +59,7 @@ export const invoicesRouter = router({
     )
     .query(({ input }) => listInvoices(input)),
 
-  get: companyProcedure.input(z.object({ id: z.string() })).query(async ({ input }) => {
+  get: staffProcedure.input(z.object({ id: z.string() })).query(async ({ input }) => {
     const inv = await getInvoice(input.id);
     if (!inv) throw new TRPCError({ code: "NOT_FOUND", message: "Invoice not found" });
     return inv;
@@ -69,6 +72,16 @@ export const invoicesRouter = router({
       mapInvoiceError(err);
     }
   }),
+
+  setMilestone: writerGate
+    .input(z.object({ id: z.string(), milestoneId: z.string().nullable() }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await setInvoiceMilestone(input.id, input.milestoneId, ctx.session!.user.id);
+      } catch (err) {
+        mapInvoiceError(err);
+      }
+    }),
 
   send: writerGate.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
     try {

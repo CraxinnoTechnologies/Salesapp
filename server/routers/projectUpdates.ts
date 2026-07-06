@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { roleProcedure, router } from "@/server/trpc";
@@ -15,7 +16,12 @@ export const projectUpdatesRouter = router({
     .input(z.object({ projectId: z.string() }))
     .query(({ ctx, input }) =>
       listUpdates(input.projectId, ctx.tenant!.companyId, {
-        clientOnly: ctx.session!.user.roles.includes(Role.CLIENT),
+        clientUserId: ctx.session!.user.roles.includes(Role.CLIENT)
+          ? ctx.session!.user.id
+          : undefined,
+      }).catch(() => {
+        // Project not in tenant, or not owned by this CLIENT → 404, not 500.
+        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
       }),
     ),
 

@@ -29,7 +29,7 @@ export async function createContactAction(
     const trpc = await getServerCaller();
     const contact = await trpc.contacts.create(input);
     revalidatePath("/contacts");
-    redirect(`/contacts/${contact.id}`);
+    redirect(`/contacts/${contact.id}?toast=${encodeURIComponent("Contact created")}`);
   } catch (err) {
     if (err instanceof TRPCError) return { error: err.message };
     throw err;
@@ -58,5 +58,5 @@ export async function deleteContactAction(id: string): Promise<void> {
   const trpc = await getServerCaller();
   await trpc.contacts.delete({ id });
   revalidatePath("/contacts");
-  redirect("/contacts");
+  redirect(`/contacts?toast=${encodeURIComponent("Contact deleted")}`);
 }

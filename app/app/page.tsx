@@ -39,12 +39,11 @@ export default async function TenantDashboardPage(): Promise<React.ReactElement>
 }
 
 async function ManagerOverview(): Promise<React.ReactElement> {
-  const trpc = await getServerCaller();
   // tRPC procedures set tenant context via the companyProcedure middleware,
   // but raw `db.*` calls from a Server Component don't — so the onboarding
   // counts use `$raw` with an explicit companyId pulled from the same header
   // the layout already validated.
-  const tenant = await resolveTenantFromRequest();
+  const [trpc, tenant] = await Promise.all([getServerCaller(), resolveTenantFromRequest()]);
   const companyId = tenant?.companyId;
 
   const [conversion, revenue, onboarding, twoFa] = await Promise.all([

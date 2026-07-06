@@ -6,7 +6,7 @@ import { Prisma, db, getTenantContext, runWithTenantContext, tenantData } from "
 import { logActivity } from "@/server/services/activity";
 import { computeLineItem, computeTotals } from "@/server/services/money";
 import { issueNumber } from "@/server/services/numbering";
-import { InvoiceStatus, QuoteStatus, type Quote, type QuoteItem } from "@prisma/client";
+import { InvoiceStatus, type Quote, type QuoteItem } from "@prisma/client";
 
 const INVOICE_DUE_DAYS_DEFAULT = 14;
 
@@ -20,6 +20,8 @@ export type InvoiceItemInput = {
 export type CreateInvoiceInput = {
   contactId: string;
   quoteId?: string | null;
+  projectId?: string | null; // bill project work directly, no quote needed
+  milestoneId?: string | null; // bill a specific milestone (one invoice each)
   currency?: string;
   dueDate?: Date;
   notes?: string;
@@ -103,6 +105,7 @@ export async function getInvoice(id: string) {
     include: {
       contact: true,
       quote: { select: { id: true, quoteNumber: true } },
+      milestone: { select: { id: true, title: true, projectId: true } },
       items: { orderBy: { order: "asc" } },
     },
   });
@@ -114,11 +117,50 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
   }
   const companyId = tenantCompanyId();
 
-  const contact = await db.$raw.contact.findFirst({
-    where: { id: input.contactId, companyId },
-    select: { id: true },
-  });
+  const [contact, project, milestone, company] = await Promise.all([
+    db.$raw.contact.findFirst({
+      where: { id: input.contactId, companyId },
+      select: { id: true },
+    }),
+    input.projectId
+      ? db.$raw.project.findFirst({
+          where: { id: input.projectId, companyId },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+    input.milestoneId
+      ? db.$raw.milestone.findFirst({
+          where: { id: input.milestoneId, project: { companyId } },
+          select: { id: true, projectId: true, invoice: { select: { invoiceNumber: true } } },
+        })
+      : Promise.resolve(null),
+    db.$raw.company.findUnique({
+      where: { id: companyId },
+      select: { defaultCurrency: true },
+    }),
+  ]);
   if (!contact) throw new InvoiceServiceError("INVALID_ITEMS", "Contact not in tenant");
+  if (input.projectId && !project) {
+    throw new InvoiceServiceError("INVALID_ITEMS", "Project not in tenant");
+  }
+  if (input.milestoneId) {
+    if (!milestone) throw new InvoiceServiceError("INVALID_ITEMS", "Milestone not in tenant");
+    if (input.projectId && milestone.projectId !== input.projectId) {
+      throw new InvoiceServiceError(
+        "INVALID_ITEMS",
+        "That milestone belongs to a different project",
+      );
+    }
+    if (milestone.invoice) {
+      throw new InvoiceServiceError(
+        "INVALID_ITEMS",
+        `This milestone is already billed on ${milestone.invoice.invoiceNumber}`,
+      );
+    }
+  }
+  // A milestone always ties its invoice to its project, even when the caller
+  // only supplied the milestone.
+  const projectId = input.projectId ?? milestone?.projectId ?? null;
 
   const computedItems = input.items.map((raw, idx) => {
     const c = computeLineItem(raw);
@@ -134,11 +176,9 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
   });
   const totals = computeTotals(input.items);
 
+  // Sequence numbers only after validation passes — a thrown error above must
+  // not burn an invoice number.
   const invoiceNumber = await issueNumber("INV");
-  const company = await db.$raw.company.findUnique({
-    where: { id: companyId },
-    select: { defaultCurrency: true },
-  });
   const currency = input.currency || company?.defaultCurrency || "USD";
 
   const dueDate =
@@ -148,6 +188,8 @@ export async function createInvoice(input: CreateInvoiceInput, actorUserId: stri
     data: tenantData<Prisma.InvoiceUncheckedCreateInput>({
       contactId: input.contactId,
       quoteId: input.quoteId || null,
+      projectId,
+      milestoneId: input.milestoneId || null,
       invoiceNumber,
       status: InvoiceStatus.DRAFT,
       subtotal: totals.subtotal,
@@ -198,6 +240,9 @@ export async function createInvoiceFromAcceptedQuote(
     data: {
       companyId: quote.companyId,
       quoteId: quote.id,
+      // A change-request quote carries its project — the invoice follows it
+      // so project financials stay complete.
+      projectId: quote.projectId,
       contactId: quote.contactId,
       invoiceNumber,
       status: InvoiceStatus.SENT,
@@ -223,6 +268,66 @@ export async function createInvoiceFromAcceptedQuote(
   });
 
   return invoice.id;
+}
+
+/**
+ * Link (or unlink, with null) an existing invoice to a milestone. Same
+ * guards as create-time linking: one invoice per milestone, same tenant,
+ * same project. Linking also adopts the milestone's project when the
+ * invoice wasn't project-linked yet; unlinking leaves the project alone.
+ */
+export async function setInvoiceMilestone(
+  invoiceId: string,
+  milestoneId: string | null,
+  actorUserId: string,
+) {
+  const companyId = tenantCompanyId();
+
+  const invoice = await db.$raw.invoice.findFirst({
+    where: { id: invoiceId, companyId },
+    select: { id: true, invoiceNumber: true, projectId: true, milestoneId: true },
+  });
+  if (!invoice) throw new InvoiceServiceError("INVOICE_NOT_FOUND", "Invoice not found");
+
+  let projectId = invoice.projectId;
+  if (milestoneId) {
+    const milestone = await db.$raw.milestone.findFirst({
+      where: { id: milestoneId, project: { companyId } },
+      select: { id: true, projectId: true, invoice: { select: { id: true, invoiceNumber: true } } },
+    });
+    if (!milestone) throw new InvoiceServiceError("INVALID_ITEMS", "Milestone not in tenant");
+    if (milestone.invoice && milestone.invoice.id !== invoice.id) {
+      throw new InvoiceServiceError(
+        "INVALID_ITEMS",
+        `That milestone is already billed on ${milestone.invoice.invoiceNumber}`,
+      );
+    }
+    if (invoice.projectId && invoice.projectId !== milestone.projectId) {
+      throw new InvoiceServiceError(
+        "INVALID_ITEMS",
+        "That milestone belongs to a different project than this invoice",
+      );
+    }
+    projectId = milestone.projectId;
+  }
+
+  const updated = await db.$raw.invoice.update({
+    where: { id: invoice.id },
+    data: { milestoneId, projectId },
+    select: { id: true, invoiceNumber: true, milestoneId: true, projectId: true },
+  });
+
+  await logActivity({
+    userId: actorUserId,
+    entityType: "Invoice",
+    entityId: invoice.id,
+    action: "updated",
+    metadata: milestoneId
+      ? { milestoneLinked: milestoneId }
+      : { milestoneUnlinked: invoice.milestoneId },
+  });
+
+  return updated;
 }
 
 export async function sendInvoice(id: string, actorUserId: string) {

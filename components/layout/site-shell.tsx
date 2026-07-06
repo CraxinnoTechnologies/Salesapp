@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 
 export function MarketingShell({ children }: { children: ReactNode }): React.ReactElement {
@@ -21,6 +22,7 @@ export function MarketingShell({ children }: { children: ReactNode }): React.Rea
             <Link href="/help" className="px-3 py-1.5 text-muted-foreground hover:text-foreground">
               Help
             </Link>
+            <ThemeToggle />
             <Button asChild variant="ghost" size="sm">
               <Link href="/login">Log in</Link>
             </Button>
@@ -76,6 +78,7 @@ export function AppShell({ brand, subtitle, links, children }: AppShellProps): R
       <div className="flex flex-col">
         <header className="flex h-14 items-center justify-between border-b px-6">
           <div className="text-sm text-muted-foreground">{subtitle ?? brand}</div>
+          <ThemeToggle />
         </header>
         <main className="flex-1 p-6">{children}</main>
       </div>

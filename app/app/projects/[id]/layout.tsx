@@ -2,10 +2,40 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { ProjectHero } from "@/components/projects/project-hero";
-import { ProjectMetrics } from "@/components/projects/project-metrics";
-import { getServerCaller } from "@/lib/trpc-caller";
+import { ProjectMetrics, type ProjectBudget } from "@/components/projects/project-metrics";
+import { QuoteStatus } from "@prisma/client";
 
+import { loadProject } from "./_load";
 import { ProjectTabs } from "./project-tabs";
+
+// Budget = sum of APPROVED (accepted) linked quotes; quotes still out with
+// the client show as pending. The origin quote is merged in for projects
+// created before the back-link existed. Display-only aggregation — money
+// stays Decimal everywhere it's stored or computed for billing.
+function computeBudget(project: Awaited<ReturnType<typeof loadProject>>): ProjectBudget {
+  type QuoteLite = { id: string; status: QuoteStatus; total: unknown; currency: string };
+  const quotes: QuoteLite[] = [...project.linkedQuotes];
+  if (project.quote && !quotes.some((q) => q.id === project.quote!.id)) {
+    quotes.push(project.quote);
+  }
+  if (quotes.length === 0) return null;
+
+  const toNumber = (v: unknown): number => Number(String(v));
+  const accepted = quotes.filter((q) => q.status === QuoteStatus.ACCEPTED);
+  const pending = quotes.filter(
+    (q) =>
+      q.status === QuoteStatus.DRAFT ||
+      q.status === QuoteStatus.SENT ||
+      q.status === QuoteStatus.VIEWED,
+  );
+  return {
+    currency: accepted[0]?.currency ?? quotes[0]!.currency,
+    accepted: accepted.reduce((sum, q) => sum + toNumber(q.total), 0),
+    acceptedCount: accepted.length,
+    pending: pending.reduce((sum, q) => sum + toNumber(q.total), 0),
+    pendingCount: pending.length,
+  };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -26,11 +56,10 @@ export default async function ProjectDetailLayout({
   params: Promise<{ id: string }>;
 }): Promise<React.ReactElement> {
   const { id } = await params;
-  const trpc = await getServerCaller();
 
-  let project: Awaited<ReturnType<typeof trpc.projects.get>>;
+  let project: Awaited<ReturnType<typeof loadProject>>;
   try {
-    project = await trpc.projects.get({ id });
+    project = await loadProject(id);
   } catch {
     notFound();
   }
@@ -52,10 +81,9 @@ export default async function ProjectDetailLayout({
 
       <ProjectMetrics
         status={project.status}
-        startDate={project.startDate}
         deliveryDate={project.deliveryDate}
         milestones={project.milestones.map((m) => ({ status: m.status }))}
-        quote={project.quote ? { total: project.quote.total, currency: project.quote.currency } : null}
+        budget={computeBudget(project)}
       />
 
       <ProjectTabs
@@ -66,6 +94,8 @@ export default async function ProjectDetailLayout({
           files: project._count.files,
           team: project.members.length,
           credentials: project._count.credentials,
+          apps: project._count.apps,
+          discussion: project._count.discussion,
         }}
       />
 

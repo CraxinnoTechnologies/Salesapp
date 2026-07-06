@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useSuccessToast } from "@/components/toast-listener";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -19,6 +20,7 @@ export function TaskForm({
 }): React.ReactElement {
   const action = createTaskAction.bind(null, projectId);
   const [state, formAction, pending] = useActionState<TaskActionState, FormData>(action, null);
+  useSuccessToast(state?.ok ? state : null, "Task created");
 
   const inputCls =
     "h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";

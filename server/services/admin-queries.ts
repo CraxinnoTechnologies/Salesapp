@@ -4,7 +4,7 @@
 import "server-only";
 
 import { db } from "@/lib/db";
-import { CompanyStatus, SubscriptionStatus } from "@prisma/client";
+import { CompanyStatus, Role, SubscriptionStatus } from "@prisma/client";
 
 export async function listCompanies(filter?: { status?: CompanyStatus; search?: string }) {
   return db.$raw.company.findMany({
@@ -45,7 +45,17 @@ export async function getCompanyDetail(id: string) {
       gstin: true,
       defaultCurrency: true,
       stripeCustomerId: true,
+      razorpayCustomerId: true,
       createdAt: true,
+      _count: {
+        select: {
+          leads: true,
+          contacts: true,
+          quotes: true,
+          invoices: true,
+          projects: true,
+        },
+      },
       users: {
         select: { id: true, email: true, name: true, roles: true, createdAt: true },
         orderBy: { createdAt: "asc" },
@@ -59,8 +69,20 @@ export async function getCompanyDetail(id: string) {
           trialEndsAt: true,
           currentPeriodStart: true,
           currentPeriodEnd: true,
+          cancelAt: true,
           stripeSubscriptionId: true,
-          plan: { select: { id: true, name: true, basePrice: true, extraSeatPrice: true } },
+          razorpaySubscriptionId: true,
+          plan: {
+            select: {
+              id: true,
+              name: true,
+              basePrice: true,
+              extraSeatPrice: true,
+              includedSeats: true,
+              currency: true,
+              billingPeriod: true,
+            },
+          },
         },
       },
     },
@@ -114,4 +136,18 @@ export async function adminDashboardCounts() {
     pastDueSubs,
     mrr: Object.fromEntries(mrrByCurrency),
   };
+}
+
+export async function listSuperAdmins() {
+  return db.$raw.user.findMany({
+    where: { roles: { has: Role.SUPER_ADMIN } },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      twoFactorEnabled: true,
+      createdAt: true,
+    },
+  });
 }

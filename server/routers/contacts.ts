@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { companyProcedure, roleProcedure, router } from "@/server/trpc";
+import { roleProcedure, router, staffProcedure } from "@/server/trpc";
 import {
   createContact,
   deleteContact,
@@ -11,8 +11,8 @@ import {
 } from "@/server/services/contacts";
 import { Role } from "@prisma/client";
 
-// Anyone in the workspace can read contacts. Mutations are gated to roles
-// that actually manage CRM data.
+// Any staff role can read contacts (CLIENT users must not — they'd otherwise
+// enumerate the whole CRM). Mutations are gated to roles that manage CRM data.
 const writerGate = roleProcedure([Role.COMPANY_ADMIN, Role.MANAGER, Role.SALES_REP]);
 
 const contactSchema = z.object({
@@ -24,11 +24,11 @@ const contactSchema = z.object({
 });
 
 export const contactsRouter = router({
-  list: companyProcedure
+  list: staffProcedure
     .input(z.object({ search: z.string().optional() }).optional())
     .query(({ input }) => listContacts(input)),
 
-  get: companyProcedure.input(z.object({ id: z.string() })).query(async ({ input }) => {
+  get: staffProcedure.input(z.object({ id: z.string() })).query(async ({ input }) => {
     const contact = await getContact(input.id);
     if (!contact) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Contact not found" });

@@ -13,12 +13,14 @@ import { revokeInviteAction } from "./actions";
 export const dynamic = "force-dynamic";
 
 export default async function TeamSettingsPage(): Promise<React.ReactElement> {
-  const session = await auth();
-  const tenant = await resolveTenantFromRequest();
+  const [session, tenant, trpc] = await Promise.all([
+    auth(),
+    resolveTenantFromRequest(),
+    getServerCaller(),
+  ]);
   if (!session?.user || !tenant) notFound();
   if (!session.user.roles.includes(Role.COMPANY_ADMIN)) notFound();
 
-  const trpc = await getServerCaller();
   const { users, invitations } = await trpc.team.list();
   const rootDomain = process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost";
 

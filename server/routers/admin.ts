@@ -7,6 +7,7 @@ import {
   getCompanyDetail,
   listCompanies,
   listSubscriptions,
+  listSuperAdmins,
 } from "@/server/services/admin-queries";
 import {
   createPlan,
@@ -34,6 +35,10 @@ const planInputSchema = z.object({
 export const adminRouter = router({
   dashboard: router({
     counts: adminProcedure.query(() => adminDashboardCounts()),
+  }),
+
+  admins: router({
+    list: adminProcedure.query(() => listSuperAdmins()),
   }),
 
   companies: router({

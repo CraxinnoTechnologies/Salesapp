@@ -1,3 +1,4 @@
+import { FileText, Link2 } from "lucide-react";
 import { notFound } from "next/navigation";
 
 import { Card, CardContent } from "@/components/ui/card";
@@ -83,6 +84,30 @@ export default async function ClientProjectPage({
                   {u.author.name} · {u.postedAt.toLocaleString()}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap text-sm">{u.body}</p>
+                {u.url || u.fileName ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {u.url ? (
+                      <a
+                        href={u.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        <Link2 className="size-3" aria-hidden />
+                        <span className="max-w-64 truncate">{u.url}</span>
+                      </a>
+                    ) : null}
+                    {u.fileName ? (
+                      <a
+                        href={`/api/update-files/${u.id}`}
+                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        <FileText className="size-3" aria-hidden />
+                        {u.fileName}
+                      </a>
+                    ) : null}
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
           ))}

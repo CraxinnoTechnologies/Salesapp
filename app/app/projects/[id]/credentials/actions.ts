@@ -5,7 +5,7 @@ import { TRPCError } from "@trpc/server";
 
 import { getServerCaller } from "@/lib/trpc-caller";
 
-export type CredentialState = { error?: string } | null;
+export type CredentialState = { error?: string; ok?: true } | null;
 
 export async function addCredentialAction(
   projectId: string,
@@ -23,7 +23,7 @@ export async function addCredentialAction(
     const trpc = await getServerCaller();
     await trpc.credentials.add({ projectId, label, type, value, notes });
     revalidatePath(`/projects/${projectId}/credentials`);
-    return null;
+    return { ok: true };
   } catch (err) {
     if (err instanceof TRPCError) return { error: err.message };
     throw err;

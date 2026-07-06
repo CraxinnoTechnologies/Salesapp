@@ -15,6 +15,7 @@ import {
 } from "./actions";
 
 type ContactOption = { id: string; label: string };
+type ProjectOption = { id: string; label: string };
 type LineRow = {
   description: string;
   qty: string;
@@ -25,6 +26,7 @@ type LineRow = {
 export type QuoteBuilderInitial = {
   id: string;
   contactId: string;
+  projectId: string | null;
   currency: string;
   validUntil: string | null;
   notes: string | null;
@@ -36,15 +38,20 @@ const EMPTY_ROW: LineRow = { description: "", qty: "1", unitPrice: "0.00", taxRa
 
 export function QuoteBuilder({
   contacts,
+  projects = [],
+  defaultProjectId = null,
   defaultCurrency,
   initial,
 }: {
   contacts: ContactOption[];
+  projects?: ProjectOption[];
+  defaultProjectId?: string | null;
   defaultCurrency: string;
   initial?: QuoteBuilderInitial;
 }): React.ReactElement {
   const router = useRouter();
   const [contactId, setContactId] = useState(initial?.contactId ?? contacts[0]?.id ?? "");
+  const [projectId, setProjectId] = useState(initial?.projectId ?? defaultProjectId ?? "");
   const [currency, setCurrency] = useState(initial?.currency ?? defaultCurrency);
   const [validUntil, setValidUntil] = useState(initial?.validUntil ?? "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
@@ -67,6 +74,7 @@ export function QuoteBuilder({
 
     const payload: CreateQuotePayload = {
       contactId,
+      projectId: projectId || null,
       currency,
       validUntil: validUntil || null,
       notes: notes || undefined,
@@ -128,6 +136,30 @@ export function QuoteBuilder({
             />
           </div>
         </div>
+        {projects.length > 0 ? (
+          <div className="col-span-2 flex flex-col gap-2">
+            <Label htmlFor="projectId">
+              Project{" "}
+              <span className="text-xs font-normal text-muted-foreground">
+                optional — link change-request quotes; accepted ones count toward the project
+                budget
+              </span>
+            </Label>
+            <select
+              id="projectId"
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+            >
+              <option value="">— No project —</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
       </section>
 
       <section className="flex flex-col gap-2">

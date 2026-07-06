@@ -22,7 +22,7 @@ export default async function PlansListPage(): Promise<React.ReactElement> {
           </p>
         </div>
         <Button asChild>
-          <Link href="/admin/plans/new">New plan</Link>
+          <Link href="/plans/new">New plan</Link>
         </Button>
       </div>
 
@@ -65,7 +65,7 @@ export default async function PlansListPage(): Promise<React.ReactElement> {
               </div>
               <div className="flex items-center gap-2">
                 <Button asChild variant="outline" size="sm">
-                  <Link href={`/admin/plans/${p.id}`}>Edit</Link>
+                  <Link href={`/plans/${p.id}`}>Edit</Link>
                 </Button>
                 <form
                   action={async () => {

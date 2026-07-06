@@ -2,8 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ActivityTimeline } from "@/components/activity-timeline";
+import { AttachmentPanel } from "@/components/attachments/attachment-panel";
+
+import { sendInvoiceAction, setInvoiceMilestoneAction } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { db } from "@/lib/db";
+import { resolveTenantFromRequest } from "@/lib/tenant-resolve";
 import { getServerCaller } from "@/lib/trpc-caller";
 
 export const dynamic = "force-dynamic";
@@ -14,18 +19,26 @@ export default async function InvoiceDetailPage({
   params: Promise<{ id: string }>;
 }): Promise<React.ReactElement> {
   const { id } = await params;
-  const trpc = await getServerCaller();
+  const [tenant, trpc] = await Promise.all([resolveTenantFromRequest(), getServerCaller()]);
+  if (!tenant) notFound();
 
-  let invoice: Awaited<ReturnType<typeof trpc.invoices.get>>;
-  try {
-    invoice = await trpc.invoices.get({ id });
-  } catch {
-    notFound();
-  }
-  const activity = await trpc.activity.listForEntity({
-    entityType: "Invoice",
-    entityId: id,
-  });
+  const [invoice, activity, attachments, openMilestones] = await Promise.all([
+    trpc.invoices.get({ id }).catch(() => null),
+    trpc.activity.listForEntity({ entityType: "Invoice", entityId: id }),
+    trpc.attachments.list({ invoiceId: id }).catch(() => []),
+    // Milestones this invoice could be linked to (unbilled, this tenant) —
+    // narrowed to the invoice's project below once the invoice is loaded.
+    db.$raw.milestone.findMany({
+      where: { project: { companyId: tenant.companyId }, invoice: null },
+      orderBy: { order: "asc" },
+      select: { id: true, title: true, projectId: true, project: { select: { name: true } } },
+    }),
+  ]);
+  if (!invoice) notFound();
+
+  const linkableMilestones = invoice.projectId
+    ? openMilestones.filter((m) => m.projectId === invoice.projectId)
+    : openMilestones;
 
   const root = process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost";
   const isLocal = process.env.NODE_ENV !== "production";
@@ -55,6 +68,17 @@ export default async function InvoiceDetailPage({
               </Link>
             </p>
           ) : null}
+          {invoice.milestone ? (
+            <p className="text-xs text-muted-foreground">
+              For milestone:{" "}
+              <Link
+                href={`/projects/${invoice.milestone.projectId}/milestones`}
+                className="hover:underline"
+              >
+                {invoice.milestone.title}
+              </Link>
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <Button asChild variant="outline">
@@ -62,6 +86,16 @@ export default async function InvoiceDetailPage({
               PDF preview
             </Link>
           </Button>
+          {invoice.status === "DRAFT" ? (
+            <form
+              action={async () => {
+                "use server";
+                await sendInvoiceAction(invoice.id);
+              }}
+            >
+              <Button type="submit">Send invoice</Button>
+            </form>
+          ) : null}
         </div>
       </div>
 
@@ -77,6 +111,44 @@ export default async function InvoiceDetailPage({
                 Open
               </a>
             </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {linkableMilestones.length > 0 || invoice.milestone ? (
+        <Card>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+            <div className="flex flex-col">
+              <span className="font-medium">Milestone billing</span>
+              <span className="text-xs text-muted-foreground">
+                {invoice.milestone
+                  ? `Currently linked to “${invoice.milestone.title}”.`
+                  : "Tie this invoice to a project milestone."}
+              </span>
+            </div>
+            <form
+              action={setInvoiceMilestoneAction.bind(null, invoice.id)}
+              className="flex items-center gap-2"
+            >
+              <select
+                name="milestoneId"
+                defaultValue={invoice.milestone?.id ?? ""}
+                className="h-9 max-w-72 rounded-md border border-input bg-transparent px-3 text-sm"
+              >
+                <option value="">— No milestone —</option>
+                {invoice.milestone ? (
+                  <option value={invoice.milestone.id}>{invoice.milestone.title} (current)</option>
+                ) : null}
+                {linkableMilestones.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {invoice.projectId ? m.title : `${m.project.name} — ${m.title}`}
+                  </option>
+                ))}
+              </select>
+              <Button type="submit" variant="outline" size="sm">
+                Save
+              </Button>
+            </form>
           </CardContent>
         </Card>
       ) : null}
@@ -120,6 +192,12 @@ export default async function InvoiceDetailPage({
           <ActivityTimeline items={activity} />
         </section>
       </div>
+
+      <AttachmentPanel
+        parent={{ invoiceId: invoice.id }}
+        attachments={attachments}
+        revalidate={`/app/invoices/${invoice.id}`}
+      />
     </div>
   );
 }

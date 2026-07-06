@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useSuccessToast } from "@/components/toast-listener";
 import { Role } from "@prisma/client";
 import { inviteAction, type InviteState } from "./actions";
 
@@ -19,6 +20,7 @@ const ROLE_OPTIONS: { value: Role; label: string; description: string }[] = [
 export function InviteForm({ rootDomain, subdomain }: { rootDomain: string; subdomain: string }) {
   const [state, formAction, pending] = useActionState<InviteState, FormData>(inviteAction, null);
   const [copied, setCopied] = useState(false);
+  useSuccessToast(state?.invite ?? null, "Invitation created — copy the link below");
 
   const inviteUrl = state?.invite
     ? `${typeof window !== "undefined" ? window.location.protocol : "http:"}//${subdomain}.${rootDomain}${typeof window !== "undefined" && window.location.port ? `:${window.location.port}` : ""}/accept-invite/${state.invite.token}`

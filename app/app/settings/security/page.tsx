@@ -10,10 +10,9 @@ import { disable2FAAction } from "./actions";
 export const dynamic = "force-dynamic";
 
 export default async function SecuritySettingsPage(): Promise<React.ReactElement> {
-  const session = await auth();
+  const [session, trpc] = await Promise.all([auth(), getServerCaller()]);
   if (!session?.user) redirect("/login");
 
-  const trpc = await getServerCaller();
   const status = await trpc.twoFactor.status();
   if (!status) notFound();
 

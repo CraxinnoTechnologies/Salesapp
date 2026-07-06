@@ -28,7 +28,7 @@ export default async function SettingsIndexPage(): Promise<React.ReactElement> {
             <SettingsTile
               href="/settings/company"
               title="Company"
-              description="Branding, business details, defaults. (Phase 3)"
+              description="Workspace URLs, business details, usage."
             />
           </>
         ) : null}

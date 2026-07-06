@@ -1,10 +1,11 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { AppShell } from "@/components/layout/site-shell";
 import { SubscriptionBanner } from "@/components/layout/subscription-banner";
+import { ToastListener } from "@/components/toast-listener";
 import { auth } from "@/lib/auth";
 import { resolveTenantFromRequest } from "@/lib/tenant-resolve";
 import { computeAccessState, isAppAccessAllowed } from "@/server/services/billing";
@@ -61,13 +62,17 @@ export default async function TenantAppLayout({
   // Decide what to render based on access state. The billing settings page is
   // always allowed for CompanyAdmin so they can add a payment method even when
   // the rest of the app is locked.
-  const path = (await headers()).get("x-invoke-path") ?? "";
+  const path = (await headers()).get("x-pathname") ?? "";
   const isBillingPage = path.startsWith("/settings/billing");
   const blocked = !isAppAccessAllowed(access) && !(isCompanyAdmin && isBillingPage);
 
   return (
     <AppShell brand={tenant.name} subtitle={tenant.subdomain} links={tenantLinks}>
       <SubscriptionBanner state={access} isCompanyAdmin={isCompanyAdmin} />
+      {/* Turns ?toast= params from post-mutation redirects into toasts. */}
+      <Suspense fallback={null}>
+        <ToastListener />
+      </Suspense>
       {blocked ? <BlockedScreen isCompanyAdmin={isCompanyAdmin} /> : children}
     </AppShell>
   );

@@ -22,6 +22,7 @@ export type QuoteItemInput = {
 export type CreateQuoteInput = {
   contactId: string;
   leadId?: string | null;
+  projectId?: string | null; // change-request quote on an existing project
   authorId: string;
   currency?: string;
   validUntil?: Date | null;
@@ -98,19 +99,34 @@ export async function createQuote(input: CreateQuoteInput, actorUserId: string) 
 
   const companyId = tenantCompanyId();
 
-  // Verify contact + lead belong to this tenant before assignment.
-  const contact = await db.$raw.contact.findFirst({
-    where: { id: input.contactId, companyId },
-    select: { id: true },
-  });
-  if (!contact) throw new QuoteServiceError("INVALID_ITEMS", "Contact not in tenant");
-
-  if (input.leadId) {
-    const lead = await db.$raw.lead.findFirst({
-      where: { id: input.leadId, companyId },
+  // Verify contact + lead + project belong to this tenant before assignment;
+  // grab the company's default currency in the same round-trip.
+  const [contact, lead, project, company] = await Promise.all([
+    db.$raw.contact.findFirst({
+      where: { id: input.contactId, companyId },
       select: { id: true },
-    });
-    if (!lead) throw new QuoteServiceError("INVALID_ITEMS", "Lead not in tenant");
+    }),
+    input.leadId
+      ? db.$raw.lead.findFirst({
+          where: { id: input.leadId, companyId },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+    input.projectId
+      ? db.$raw.project.findFirst({
+          where: { id: input.projectId, companyId },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+    db.$raw.company.findUnique({
+      where: { id: companyId },
+      select: { defaultCurrency: true },
+    }),
+  ]);
+  if (!contact) throw new QuoteServiceError("INVALID_ITEMS", "Contact not in tenant");
+  if (input.leadId && !lead) throw new QuoteServiceError("INVALID_ITEMS", "Lead not in tenant");
+  if (input.projectId && !project) {
+    throw new QuoteServiceError("INVALID_ITEMS", "Project not in tenant");
   }
 
   const computedItems = input.items.map((raw, idx) => {
@@ -128,20 +144,16 @@ export async function createQuote(input: CreateQuoteInput, actorUserId: string) 
 
   const totals = computeTotals(input.items);
 
-  // Get the next quote number FIRST (in its own tx).
+  // Sequence numbers only after validation passes — a thrown error above must
+  // not burn a quote number.
   const quoteNumber = await issueNumber("Q");
-
-  // Default currency from company.
-  const company = await db.$raw.company.findUnique({
-    where: { id: companyId },
-    select: { defaultCurrency: true },
-  });
   const currency = input.currency || company?.defaultCurrency || "USD";
 
   const quote = await db.quote.create({
     data: tenantData<Prisma.QuoteUncheckedCreateInput>({
       contactId: input.contactId,
       leadId: input.leadId || null,
+      projectId: input.projectId || null,
       authorId: actorUserId,
       quoteNumber,
       status: QuoteStatus.DRAFT,
@@ -174,7 +186,7 @@ export async function updateQuote(
 ) {
   const existing = await db.quote.findUnique({
     where: { id },
-    select: { status: true },
+    select: { status: true, companyId: true },
   });
   if (!existing) throw new QuoteServiceError("QUOTE_NOT_FOUND", "Quote not found");
   if (existing.status !== QuoteStatus.DRAFT) {
@@ -182,6 +194,13 @@ export async function updateQuote(
       "QUOTE_NOT_DRAFT",
       "Only DRAFT quotes can be edited. Clone it to make a new one.",
     );
+  }
+  if (input.projectId) {
+    const project = await db.$raw.project.findFirst({
+      where: { id: input.projectId, companyId: existing.companyId },
+      select: { id: true },
+    });
+    if (!project) throw new QuoteServiceError("INVALID_ITEMS", "Project not in tenant");
   }
 
   // Recompute totals if items provided.
@@ -209,6 +228,7 @@ export async function updateQuote(
       data: {
         contactId: input.contactId,
         leadId: input.leadId,
+        projectId: input.projectId,
         currency: input.currency,
         validUntil: input.validUntil,
         notes: input.notes?.trim(),

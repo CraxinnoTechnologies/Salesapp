@@ -32,7 +32,7 @@ export async function createProjectAction(
     const trpc = await getServerCaller();
     const p = await trpc.projects.create(input);
     revalidatePath("/projects");
-    redirect(`/projects/${p.id}`);
+    redirect(`/projects/${p.id}?toast=${encodeURIComponent("Project created")}`);
   } catch (err) {
     if (err instanceof TRPCError) return { error: err.message };
     throw err;

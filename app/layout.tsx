@@ -3,6 +3,7 @@ import { Manrope } from "next/font/google";
 
 import { PostHogProvider } from "@/components/observability/posthog-provider";
 import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 
 import "./globals.css";
@@ -31,6 +32,10 @@ export default function RootLayout({
       <body className="min-h-svh font-sans">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <PostHogProvider>{children}</PostHogProvider>
+          {/* Render surface only — the ?toast= URL listener is mounted in the
+              authed (app/admin) layouts so public share links can't inject
+              arbitrary toast text. */}
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

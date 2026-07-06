@@ -4,7 +4,11 @@
 // primary defence. Always pass companyId from a resolved context explicitly.
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  // relationJoins lets us pass `relationLoadStrategy: "join"` on hot queries
+  // (e.g. getProject) so an include resolves in a single LATERAL JOIN instead
+  // of one round-trip per included relation. Big win against a remote DB.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -37,6 +41,7 @@ model Company {
   projects     Project[]
   activities   Activity[]
   invitations  Invitation[]
+  attachments  Attachment[]
 }
 
 enum CompanyStatus {
@@ -122,6 +127,8 @@ model User {
   projectMemberships   ProjectMember[]
   projectUpdates       ProjectUpdate[]
   uploadedFiles        ProjectFile[]         @relation("UploadedFiles")
+  uploadedAttachments  Attachment[]          @relation("UploadedAttachments")
+  discussionEntries    DiscussionEntry[]     @relation("DiscussionEntries")
   addedCredentials     ProjectCredential[]   @relation("AddedCredentials")
   credentialAccessLogs CredentialAccessLog[]
   activities           Activity[]
@@ -247,6 +254,11 @@ model Quote {
   contact     Contact     @relation(fields: [contactId], references: [id])
   authorId    String
   author      User        @relation("AuthoredQuotes", fields: [authorId], references: [id])
+  // Optional link to an existing project — e.g. a change-request quote for
+  // new scope the client hasn't approved yet. Accepted linked quotes count
+  // toward the project's budget.
+  projectId   String?
+  linkedProject Project?  @relation("ProjectQuotes", fields: [projectId], references: [id])
   quoteNumber String
   status      QuoteStatus @default(DRAFT)
   subtotal    Decimal
@@ -262,12 +274,38 @@ model Quote {
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
-  items    QuoteItem[]
-  invoices Invoice[]
-  project  Project?
+  items       QuoteItem[]
+  invoices    Invoice[]
+  project     Project?     @relation("ProjectOriginQuote")
+  attachments Attachment[]
 
   @@unique([companyId, quoteNumber])
   @@index([companyId, status])
+  @@index([projectId])
+}
+
+// Reference files attached to a quote or invoice (client briefs, signed docs,
+// call notes). Exactly one of quoteId/invoiceId is set. Bytes live in R2 when
+// configured, else on local disk in dev — see lib/storage/files.ts.
+model Attachment {
+  id           String   @id @default(cuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id])
+  quoteId      String?
+  quote        Quote?   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  invoiceId    String?
+  invoice      Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  uploadedById String
+  uploadedBy   User     @relation("UploadedAttachments", fields: [uploadedById], references: [id])
+  name         String
+  storageKey   String
+  size         Int
+  mimeType     String
+  uploadedAt   DateTime @default(now())
+
+  @@index([companyId])
+  @@index([quoteId])
+  @@index([invoiceId])
 }
 
 enum QuoteStatus {
@@ -300,6 +338,10 @@ model Invoice {
   company       Company       @relation(fields: [companyId], references: [id])
   quoteId       String?
   quote         Quote?        @relation(fields: [quoteId], references: [id])
+  // Optional project link — inherited from the quote on acceptance, or set
+  // directly when invoicing project work without a quote.
+  projectId     String?
+  linkedProject Project?      @relation("ProjectInvoices", fields: [projectId], references: [id])
   milestoneId   String?       @unique
   milestone     Milestone?    @relation(fields: [milestoneId], references: [id])
   contactId     String
@@ -319,10 +361,12 @@ model Invoice {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  items InvoiceItem[]
+  items       InvoiceItem[]
+  attachments Attachment[]
 
   @@unique([companyId, invoiceNumber])
   @@index([companyId, status])
+  @@index([projectId])
 }
 
 enum InvoiceStatus {
@@ -357,7 +401,7 @@ model Project {
   contactId    String
   contact      Contact       @relation(fields: [contactId], references: [id])
   quoteId      String?       @unique
-  quote        Quote?        @relation(fields: [quoteId], references: [id])
+  quote        Quote?        @relation("ProjectOriginQuote", fields: [quoteId], references: [id])
   name         String
   description  String?
   status       ProjectStatus @default(ACTIVE)
@@ -372,6 +416,13 @@ model Project {
   updates     ProjectUpdate[]
   files       ProjectFile[]
   tasks       ProjectTask[]
+  apps        ProjectApp[]
+  discussion  DiscussionEntry[]
+
+  // Every quote/invoice tied to this project — the origin quote plus any
+  // change-request quotes raised later. Project budget = accepted quotes.
+  linkedQuotes   Quote[]   @relation("ProjectQuotes")
+  linkedInvoices Invoice[] @relation("ProjectInvoices")
 
   @@index([companyId, status])
 }
@@ -381,6 +432,60 @@ enum ProjectStatus {
   ON_HOLD
   COMPLETED
   CANCELLED
+}
+
+// A deliverable app under a project (a client can have several). Each app
+// carries a client-facing intake form: the team shares /intake/{shareToken}
+// with the client, who fills in everything needed to publish to the store;
+// the submission lands in formData for the team to work from.
+model ProjectApp {
+  id          String           @id @default(cuid())
+  projectId   String
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  platform    AppPlatform      @default(IOS)
+  status      ProjectAppStatus @default(PENDING)
+  shareToken  String?          @unique
+  // Live store listing (App Store / Play Store URL) once published.
+  storeUrl    String?
+  formData    Json?
+  submittedAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([projectId])
+}
+
+enum AppPlatform {
+  IOS
+  ANDROID
+}
+
+// Project discussion — the team's reference log: important conversation
+// notes, links, and files from the client, kept where the project lives.
+// Also the primary source for the project's Claude knowledge pack.
+model DiscussionEntry {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation("DiscussionEntries", fields: [authorId], references: [id])
+  body      String
+  url       String?
+  // Optional attached file — bytes live behind lib/storage/files.ts.
+  fileName  String?
+  fileKey   String?
+  fileSize  Int?
+  fileMime  String?
+  createdAt DateTime @default(now())
+
+  @@index([projectId, createdAt])
+}
+
+enum ProjectAppStatus {
+  PENDING // awaiting client submission
+  SUBMITTED // client filled the intake — ready for the team
+  COMPLETED // uploaded to the store; intake link locked
 }
 
 model ProjectMember {
@@ -463,6 +568,13 @@ model ProjectUpdate {
   title           String
   body            String
   visibleToClient Boolean  @default(false)
+  // Optional reference link + attached file (bytes behind lib/storage/files.ts).
+  // Client-visible updates expose both in the client portal.
+  url             String?
+  fileName        String?
+  fileKey         String?
+  fileSize        Int?
+  fileMime        String?
   postedAt        DateTime @default(now())
 
   @@index([projectId, postedAt])

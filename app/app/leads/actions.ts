@@ -27,7 +27,7 @@ export async function createLeadAction(_prev: LeadState, formData: FormData): Pr
     const trpc = await getServerCaller();
     const lead = await trpc.leads.create(input);
     revalidatePath("/leads");
-    redirect(`/leads/${lead.id}`);
+    redirect(`/leads/${lead.id}?toast=${encodeURIComponent("Lead created")}`);
   } catch (err) {
     if (err instanceof TRPCError) return { error: err.message };
     throw err;
@@ -63,5 +63,5 @@ export async function deleteLeadAction(id: string): Promise<void> {
   const trpc = await getServerCaller();
   await trpc.leads.delete({ id });
   revalidatePath("/leads");
-  redirect("/leads");
+  redirect(`/leads?toast=${encodeURIComponent("Lead deleted")}`);
 }

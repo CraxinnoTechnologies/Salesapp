@@ -21,9 +21,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
     body: () => (
       <>
         <p>
-          A <strong>workspace</strong> is your company's instance — your data, your
+          A <strong>workspace</strong> is your company&rsquo;s instance — your data, your
           team, your branded URL. Sign up at <code>/signup</code> and choose a
-          subdomain. We'll create your workspace at{" "}
+          subdomain. We&rsquo;ll create your workspace at{" "}
           <code>&lt;your-subdomain&gt;.yoursite.com</code> and log you in as the
           first admin.
         </p>
@@ -43,7 +43,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       <>
         <p>
           Visit <code>/settings/team</code> as a company admin. Enter the
-          invitee's email and pick one or more roles. We generate a one-time
+          invitee&rsquo;s email and pick one or more roles. We generate a one-time
           invitation link — copy and share it however you like.
         </p>
         <p>Roles:</p>
@@ -61,7 +61,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
             the leaderboard.
           </li>
           <li>
-            <strong>Team Member</strong> — only projects they're assigned to.
+            <strong>Team Member</strong> — only projects they&rsquo;re assigned to.
           </li>
           <li>
             <strong>Client</strong> — their own projects and invoices, via the
@@ -142,7 +142,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     body: () => (
       <>
         <p>
-          On any project's <strong>Credentials</strong> tab you can store
+          On any project&rsquo;s <strong>Credentials</strong> tab you can store
           login/api-key/ssh/database values. Each value is encrypted with
           AES-256-GCM using a per-row random IV; the plaintext never appears in
           logs, list responses, or anywhere outside a successful reveal call.

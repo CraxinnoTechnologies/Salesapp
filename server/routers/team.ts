@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { companyProcedure, roleProcedure, router } from "@/server/trpc";
+import { roleProcedure, router, staffProcedure } from "@/server/trpc";
 import {
   TeamServiceError,
   createInvitation,
@@ -37,7 +37,7 @@ function mapTeamError(err: unknown): never {
 export const teamRouter = router({
   list: adminGate.query(() => listTeam()),
 
-  listMembers: companyProcedure.query(() => listMembers()),
+  listMembers: staffProcedure.query(() => listMembers()),
 
   invite: adminGate
     .input(inviteSchema)

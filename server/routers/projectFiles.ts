@@ -18,7 +18,12 @@ export const projectFilesRouter = router({
     .input(z.object({ projectId: z.string() }))
     .query(({ ctx, input }) =>
       listFiles(input.projectId, ctx.tenant!.companyId, {
-        clientOnly: ctx.session!.user.roles.includes(Role.CLIENT),
+        clientUserId: ctx.session!.user.roles.includes(Role.CLIENT)
+          ? ctx.session!.user.id
+          : undefined,
+      }).catch(() => {
+        // Project not in tenant, or not owned by this CLIENT → 404, not 500.
+        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
       }),
     ),
 
@@ -76,7 +81,11 @@ export const projectFilesRouter = router({
   downloadUrl: roleProcedure([Role.COMPANY_ADMIN, Role.MANAGER, Role.TEAM_MEMBER, Role.SALES_REP, Role.CLIENT])
     .input(z.object({ fileId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const url = await getFileDownloadUrl(input.fileId, ctx.tenant!.companyId);
+      const url = await getFileDownloadUrl(input.fileId, ctx.tenant!.companyId, {
+        clientUserId: ctx.session!.user.roles.includes(Role.CLIENT)
+          ? ctx.session!.user.id
+          : undefined,
+      });
       if (!url) {
         throw new TRPCError({ code: "NOT_FOUND", message: "File not available" });
       }

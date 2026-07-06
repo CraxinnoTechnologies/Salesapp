@@ -18,7 +18,7 @@ export function ProjectTabs({
   counts,
 }: {
   projectId: string;
-  counts: { milestones?: number; tasks?: number; files?: number; team?: number; credentials?: number };
+  counts: { milestones?: number; tasks?: number; files?: number; team?: number; credentials?: number; apps?: number; discussion?: number };
 }): React.ReactElement {
   const pathname = usePathname();
   const base = `/projects/${projectId}`;
@@ -28,9 +28,11 @@ export function ProjectTabs({
   const tabs: Tab[] = [
     { suffix: "", label: "Overview" },
     { suffix: "/milestones", label: "Milestones", count: counts.milestones },
+    { suffix: "/apps", label: "Apps", count: counts.apps },
     { suffix: "/tasks", label: "Tasks", count: counts.tasks },
     { suffix: "/files", label: "Files", count: counts.files },
     { suffix: "/updates", label: "Updates" },
+    { suffix: "/discussion", label: "Discussion", count: counts.discussion },
     { suffix: "/credentials", label: "Credentials", count: counts.credentials },
     { suffix: "/team", label: "Team", count: counts.team },
   ];
