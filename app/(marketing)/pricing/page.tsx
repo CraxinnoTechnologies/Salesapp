@@ -3,14 +3,26 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/db";
+import type { Plan } from "@prisma/client";
 
-export const revalidate = 60; // cache 1m — pricing changes are infrequent
+// Render at request time, not at build. This page reads plans from the DB, and
+// the build environment has no DATABASE_URL — prerendering it (ISR/static)
+// crashes the build. Dynamic rendering defers the query to runtime, where the
+// connection string is present.
+export const dynamic = "force-dynamic";
 
 export default async function PricingPage(): Promise<React.ReactElement> {
-  const plans = await db.$raw.plan.findMany({
-    where: { isActive: true },
-    orderBy: { basePrice: "asc" },
-  });
+  // A transient DB issue must never 500 the public pricing page — fall back to
+  // the "being updated" empty state below.
+  let plans: Plan[] = [];
+  try {
+    plans = await db.$raw.plan.findMany({
+      where: { isActive: true },
+      orderBy: { basePrice: "asc" },
+    });
+  } catch (err) {
+    console.error("pricing: failed to load plans", err);
+  }
 
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-6 py-16">
